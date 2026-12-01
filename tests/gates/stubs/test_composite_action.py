@@ -23,11 +23,13 @@ def _bash() -> str | None:
     return str(candidate) if candidate.is_file() else None
 
 
-def test_composite_exports_distinct_executable_interpreters(tmp_path: Path) -> None:
+def test_composite_exports_distinct_executable_interpreters(
+    tmp_path: Path, pytestconfig: pytest.Config
+) -> None:
     bash = _bash()
     if bash is None:
         pytest.skip("Git Bash on Windows or Bash on POSIX is required")
-    root = Path(__file__).resolve().parents[3]
+    root = pytestconfig.rootpath
     action = yaml.safe_load(
         (root / "ci/stub-quality/action.yml").read_text(encoding="utf-8")
     )
@@ -46,8 +48,8 @@ def test_composite_exports_distinct_executable_interpreters(tmp_path: Path) -> N
             "RUNNER_OS": "Windows" if sys.platform == "win32" else "Linux",
             "RUNNER_TEMP": runner_temp.as_posix(),
             "GITHUB_ENV": github_env.as_posix(),
-            "CHECKER_BASE": Path(sys.executable).as_posix(),
-            "TARGET_BASE": Path(sys.executable).as_posix(),
+            "CHECKER_BASE": sys.executable,
+            "TARGET_BASE": sys.executable,
         },
         check=True,
         capture_output=True,
