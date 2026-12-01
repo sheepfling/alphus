@@ -966,10 +966,14 @@ steps = ["Python annotations"]
     assert assessment["selected_files"] == list(expected_files)
     assert "--select=ANN" in assessment["expanded_argv"]
     assert any(
-        row["filename"].endswith("src/unannotated.py") and row["code"] == "ANN001"
+        Path(row["filename"]).as_posix().endswith("src/unannotated.py")
+        and row["code"] == "ANN001"
         for row in diagnostics
     )
-    assert all(not row["filename"].endswith("src/annotated.py") for row in diagnostics)
+    assert all(
+        not Path(row["filename"]).as_posix().endswith("src/annotated.py")
+        for row in diagnostics
+    )
 
     (tmp_path / "quality.toml").write_text(
         config_text.replace("--select=ANN", "--select=E"), encoding="utf-8"
