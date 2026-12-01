@@ -267,4 +267,3 @@ rollout = "provisional"
 [[orchestration.profiles]]
 name = "numerical-review"
 steps = ["Manual matrix kernels", "Manual elimination review", "Array representation churn", "Cholesky recurrence review", "Quaternion product review", "Quaternion conjugation review", "Quaternion normalization review", "Quaternion inversion review", "Quaternion vector rotation review", "Quaternion matrix conversion review", "Euler rotation matrix review", "ECEF to ENU transform review", "ECEF to NED matrix review", "NED basis vector review"]
-

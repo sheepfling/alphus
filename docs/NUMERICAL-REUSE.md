@@ -338,4 +338,3 @@ ECEF-to-NED, and NED-basis fingerprints bind their supported declarations and
 exact syntax, but cannot prove that the declarations describe runtime behavior.
 Trigonometric calls or a 3x3-looking assignment do not establish equivalence;
 unsupported forms remain unknown.
-
