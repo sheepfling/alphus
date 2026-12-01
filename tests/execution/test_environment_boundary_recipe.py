@@ -145,6 +145,20 @@ def test_real_children_observe_restoration_after_normal_and_exceptional_scopes(
     case = report["temporary_restoration"][index]
     assert case["during"]["value"] == "a-only"
     assert case["nested"]["value"] == "outer"
+    ambient = case["ambient_empty"]
+    if case["initial"] == "":
+        assert ambient is not None
+        if sys.platform == "win32":
+            assert case["transport"] == "explicit-snapshot"
+            # Record what the native child saw without assuming every Windows
+            # Python/CRT combination will always collapse empty to unset.
+            assert (ambient["present"], ambient["value"]) in ((False, None), (True, ""))
+        else:
+            assert case["transport"] == "ambient"
+            assert (ambient["present"], ambient["value"]) == (True, "")
+    else:
+        assert case["transport"] == "ambient"
+        assert ambient is None
     for stage in ("normal", "exceptional", "restored"):
         assert case[stage]["value"] == case["initial"]
         assert case[stage]["present"] == (case["initial"] is not None)

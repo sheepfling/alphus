@@ -261,7 +261,12 @@ def test_symlink_outside_root_is_not_read(tmp_path: Path) -> None:
     )
     root = tmp_path / "consumer"
     root.mkdir()
-    (root / "orchestrate.py").symlink_to(source)
+    try:
+        (root / "orchestrate.py").symlink_to(source)
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        pytest.skip("Windows runner does not grant symlink creation privilege")
     findings = check_environment_boundary(root, (Path("orchestrate.py"),), _policy())
     assert "unassessed" in findings[0].message
     assert "must not execute" not in findings[0].message

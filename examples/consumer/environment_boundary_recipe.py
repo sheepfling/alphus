@@ -10,7 +10,7 @@ import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NoReturn, TypedDict
+from typing import Literal, NoReturn, TypedDict
 
 SETTING = "ALPHUS_RECIPE_COMMAND_SETTING"
 SAFE_VALUES = ("", "a-only", "b-only", "shared", "outer", "inner", "original")
@@ -58,6 +58,8 @@ class Observation(TypedDict):
 
 class Restoration(TypedDict):
     initial: str | None
+    transport: Literal["ambient", "explicit-snapshot"]
+    ambient_empty: Observation | None
     during: Observation
     normal: Observation
     exceptional: Observation
@@ -95,7 +97,7 @@ class RecipeReport(TypedDict):
 
 @contextmanager
 def temporary_setting(value: str | None) -> Iterator[None]:
-    """Restore both absence and empty values, even across nested exceptions.
+    """Restore the Python environment mapping, even across nested exceptions.
 
     This illustrates legacy single-threaded cleanup, not a concurrency-safe
     substitute for command-local options or explicit child environments.
@@ -202,26 +204,40 @@ def _observe_child(args: argparse.Namespace) -> Observation:
 def _restoration(
     initial: str | None, expected: Mapping[str, str | None]
 ) -> Restoration:
+    transport: Literal["ambient", "explicit-snapshot"] = (
+        "explicit-snapshot" if sys.platform == "win32" and initial == "" else "ambient"
+    )
+
+    def launch(command: str) -> Observation:
+        # Windows ambient inheritance can collapse an empty value to absence.
+        # Pass the mapping as observed after restoration, not a manufactured
+        # copy of the expected state.
+        environment = dict(os.environ) if transport == "explicit-snapshot" else None
+        return _launch(command, expected, environment=environment)
+
     with temporary_setting(initial):
         with temporary_setting("a-only"):
-            during = _launch("a", expected)
-        normal = _launch("b", expected)
+            during = launch("a")
+        normal = launch("b")
+        ambient_empty = _launch("b", expected) if initial == "" else None
         try:
             with temporary_setting("b-only"):
                 raise RuntimeError("Synthetic failure")
         except RuntimeError:
             pass
-        exceptional = _launch("b", expected)
+        exceptional = launch("b")
         with temporary_setting("outer"):
             try:
                 with temporary_setting("inner"):
                     raise RuntimeError("Synthetic nested failure")
             except RuntimeError:
                 pass
-            nested = _launch("a", expected)
-        restored = _launch("c", expected)
+            nested = launch("a")
+        restored = launch("c")
     return {
         "initial": initial,
+        "transport": transport,
+        "ambient_empty": ambient_empty,
         "during": during,
         "normal": normal,
         "exceptional": exceptional,

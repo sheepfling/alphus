@@ -40,7 +40,7 @@ consumer-owned integration tests of the consumer's real command contracts.
 | `nested_boundaries` | Grandchildren can inherit or remove the setting; B's subtree stays unset. |
 | `unset_and_empty` | An absent variable, an explicitly empty variable, and an empty CLI option remain distinct. |
 | `intentional_inheritance` | A shared setting reaches both children and the intended grandchild. |
-| `temporary_restoration` | Normal exit and nested exceptions restore absent, empty, and nonempty initial states. |
+| `temporary_restoration` | Normal exit and nested exceptions restore absent, empty, and nonempty initial states. The Windows empty case verifies a snapshot of the restored Python mapping and separately records the ambient child's observation. |
 | `adjacent_commands` | A command-specific environment does not contaminate the next command. |
 
 The tests also run the recipe repeatedly inside one pytest process, check that
@@ -74,6 +74,9 @@ mappings without printing those keys or values. Unknown ordinary keys are kept.
 
 Do not normalize an empty string to absence without a consumer-defined reason.
 An empty value may disable a setting, while an absent key may select a default.
+On Windows, ambient inheritance after changing `os.environ` can lose this
+distinction. Use an explicit environment mapping at that boundary when empty
+and absent have different meanings.
 Likewise, intentional inheritance is a valid contract, not automatically a leak.
 
 The temporary-mutation helper is included to test cleanup of legacy code. Its
