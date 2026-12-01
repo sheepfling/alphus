@@ -210,6 +210,42 @@ def file_sha256_helpers(
     return sorted(locations)
 
 
+def byte_sha256_helpers(
+    root: Path, paths: Iterable[Path], policy: SharedUtilitiesPolicy
+) -> list[str]:
+    """Find repeated direct hashes of named in-memory values outside their owner."""
+    locations: list[str] = []
+    checkout = root.resolve(strict=True)
+    canonical_path = policy.canonical_byte_hash_path
+    canonical_function = policy.canonical_byte_hash_function
+    if canonical_path is None:
+        return []
+    for relative in _selected_python_files(paths, policy):
+        path = checkout / relative
+        if not path.is_file():
+            continue
+        module = ast.parse(read_python_source(path), filename=relative.as_posix())
+        for qualified_name, node in _function_definitions(module):
+            if (
+                relative.as_posix() == canonical_path
+                and node.name == canonical_function
+            ):
+                continue
+            for child in ast.walk(node):
+                match child:
+                    case ast.Call(
+                        func=ast.Attribute(attr="sha256", value=ast.Name(id="hashlib")),
+                        args=[ast.Name(), *_],
+                    ):
+                        locations.append(
+                            f"{relative.as_posix()}:{node.lineno}:{qualified_name}"
+                        )
+                        break
+                    case _:
+                        pass
+    return sorted(locations)
+
+
 def direct_git_subprocesses(
     root: Path, paths: Iterable[Path], policy: SharedUtilitiesPolicy
 ) -> tuple[str, ...]:
@@ -249,10 +285,12 @@ def check_shared_utilities(
     duplicates = duplicate_helpers(root, paths, policy)
     file_hashes = file_sha256_helpers(root, paths, policy)
     git_calls = direct_git_subprocesses(root, paths, policy)
+    byte_hashes = byte_sha256_helpers(root, paths, policy)
     return SharedUtilitiesReport(
         duplicate_groups=tuple(tuple(group) for group in duplicates.values()),
         file_hash_implementations=tuple(file_hashes),
         direct_git_calls=git_calls,
+        byte_hash_implementations=tuple(byte_hashes),
     )
 
 
@@ -277,6 +315,15 @@ ALPHUS_COMPLAINT_CONTRACTS: Final = (
                     Framework.NONE,
                     Category.MAINTAINABILITY,
                     "duplicate-file-hash-implementation",
+                ),
+            ),
+            ComplaintEntry(
+                emitter="shared-utilities",
+                tag=RuleTag(
+                    Scope.PYTHON,
+                    Framework.NONE,
+                    Category.MAINTAINABILITY,
+                    "duplicate-byte-hash-implementation",
                 ),
             ),
             ComplaintEntry(
@@ -333,6 +380,12 @@ ALPHUS_MORPHOLOGY: Final = RuleMorphology(
             Scope.PYTHON,
             Framework.NONE,
             Category.MAINTAINABILITY,
+            "duplicate-byte-hash-implementation",
+        ),
+        RuleTag(
+            Scope.PYTHON,
+            Framework.NONE,
+            Category.MAINTAINABILITY,
             "direct-git-subprocess",
         ),
         RuleTag(
@@ -347,14 +400,14 @@ ALPHUS_MORPHOLOGY: Final = RuleMorphology(
     claim_kind=ClaimKind.RISK,
     claim=(
         "Configured Python source may contain duplicate helper bodies, multiple "
-        "file-hash implementations, or direct Git subprocess calls outside the "
+        "file or byte-hash implementations, or direct Git subprocess calls outside the "
         "declared shared adapters."
     ),
     mechanisms=(DetectionMechanism.BOUNDED_HEURISTIC,),
     inspected_scope=(
         "configured-python-source-files",
         "function-and-method-bodies",
-        "file-hash-call-shapes",
+        "file-or-byte-hash-call-shapes",
         "git-subprocess-call-shapes",
     ),
     languages_formats=("python",),
