@@ -15,7 +15,9 @@ from alphus.config import (
     RuleRunStep,
     load_config,
 )
-from alphus.gates.review import runners as review_runners
+from alphus.contracts.findings import Finding
+from alphus.execution.dispatch import run_builtin_rule
+from alphus.gates.review import rendered_value_reparsed
 
 
 @pytest.fixture
@@ -65,24 +67,24 @@ def test_rendered_feedback_is_dispatched_only_by_its_dedicated_rule(
 
     def rendered_result(
         root: Path, files: Sequence[Path], policy: ProseAsControlPolicy
-    ) -> list[str]:
+    ) -> list[Finding]:
         calls.append("rendered")
-        return ["rendered finding"]
+        return []
 
     monkeypatch.setattr(
-        review_runners, "check_rendered_value_reparsed", rendered_result
+        rendered_value_reparsed,
+        "check_rendered_value_reparsed",
+        rendered_result,
     )
 
-    prose_findings = review_runners.REVIEW_RULE_RUNNERS["prose-as-control"](
-        Path("."), (), config
-    )
+    prose_findings = run_builtin_rule("prose-as-control", Path("."), (), config)
     assert prose_findings == []
     assert calls == []
 
-    rendered_findings = review_runners.REVIEW_RULE_RUNNERS["rendered-value-reparsed"](
-        Path("."), (), config
+    rendered_findings = run_builtin_rule(
+        "rendered-value-reparsed", Path("."), (), config
     )
-    assert rendered_findings == ["rendered finding"]
+    assert rendered_findings == []
     assert calls == ["rendered"]
 
 
@@ -363,7 +365,7 @@ def test_pdf_example_checks_one_explicit_artifact_provisionally() -> None:
     assert navigation_contract.is_file()
     assert source_map.is_file()
     contract = json.loads(navigation_contract.read_text(encoding="utf-8"))
-    assert contract["source_evidence"] == str(source_map)
+    assert Path(contract["source_evidence"]) == source_map
     assert r"\section{Overview}\label{sec:overview}" in Path(
         "examples/documents/report.tex"
     ).read_text(encoding="utf-8")

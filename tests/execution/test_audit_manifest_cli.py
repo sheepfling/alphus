@@ -35,21 +35,10 @@ def _write_manifest(
     )
 
 
-_NUMERICAL_SOURCE_RULES: tuple[QualityRuleName, ...] = (
-    "manual-matrix-kernels",
-    "manual-elimination",
-    "array-representation-churn",
-    "cholesky-recurrence",
-    "manual-quaternion-conjugation",
-    "manual-quaternion-products",
-    "manual-quaternion-normalization",
-    "manual-quaternion-inversion",
-    "manual-quaternion-vector-rotation",
-    "manual-quaternion-matrix-conversion",
-    "euler-rotation-matrix",
-    "ecef-enu-transform",
-    "ecef-ned-matrix-transform",
-    "ned-basis-vectors",
+_NUMERICAL_SOURCE_RULES: tuple[QualityRuleName, ...] = tuple(
+    cast(QualityRuleName, selector)
+    for selector, spec in RULE_SPECS.items()
+    if "numerical" in spec.applies_to
 )
 
 
@@ -977,10 +966,14 @@ steps = ["Python annotations"]
     assert assessment["selected_files"] == list(expected_files)
     assert "--select=ANN" in assessment["expanded_argv"]
     assert any(
-        row["filename"].endswith("src/unannotated.py") and row["code"] == "ANN001"
+        Path(row["filename"]).as_posix().endswith("src/unannotated.py")
+        and row["code"] == "ANN001"
         for row in diagnostics
     )
-    assert all(not row["filename"].endswith("src/annotated.py") for row in diagnostics)
+    assert all(
+        not Path(row["filename"]).as_posix().endswith("src/annotated.py")
+        for row in diagnostics
+    )
 
     (tmp_path / "quality.toml").write_text(
         config_text.replace("--select=ANN", "--select=E"), encoding="utf-8"

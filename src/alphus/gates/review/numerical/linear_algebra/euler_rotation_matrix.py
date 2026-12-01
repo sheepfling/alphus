@@ -3,20 +3,66 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
-from alphus.config import EulerRotationMatrixPolicy
+from alphus.config import QualityGateConfig
 from alphus.contracts.findings import Finding
-from alphus.contracts.rule_tags import Category, Framework, Scope, rule_tag
+from alphus.contracts.rule_tags import Category, Framework, RuleTag, Scope, rule_tag
 from alphus.gates.review.numerical.common.ast_helpers import (
     configured_function_observations,
     qualified_call_name,
     redefined_function_names,
 )
+from alphus.plugins.builtin import FindingBuiltinFeature
+from alphus.policy.base import require_policy
+from alphus.policy.feature_definition import FeatureDefinition
+from alphus.policy.morphology import (
+    ClaimKind,
+    DetectionMechanism,
+    EvaluationMaturity,
+    RuleMorphology,
+)
+from alphus.policy.review import EulerRotationMatrixPolicy
 from alphus.support.inventory import matches_path
 from alphus.support.source_text import read_python_source
+
+ALPHUS_CHECK: Final = FeatureDefinition(
+    selector="euler-rotation-matrix",
+    input_mode="configured-source-scan",
+    policy_field="euler_rotation_matrix",
+    policy_model=EulerRotationMatrixPolicy,
+    output_shape="findings",
+    summary="Reviews one configured explicit ZYX Euler rotation matrix formula.",
+    applies_to=("python", "numerical"),
+    domains=(),
+    requires_files=True,
+)
+
+ALPHUS_MORPHOLOGY: Final = RuleMorphology(
+    selector="euler-rotation-matrix",
+    finding_ids=(
+        RuleTag(
+            Scope.PYTHON,
+            Framework.NONE,
+            Category.MAINTAINABILITY,
+            "euler-rotation-matrix",
+        ),
+    ),
+    concern="euler-rotation-matrix-implementation",
+    claim_kind=ClaimKind.RISK,
+    claim=(
+        "A configured function materializes one exact ZYX rotation formula. "
+        "The match does not establish invalid rotation or automatic replacement."
+    ),
+    mechanisms=(DetectionMechanism.BOUNDED_HEURISTIC,),
+    inspected_scope=("configured-python-source-files", "configured-function-bodies"),
+    languages_formats=("python",),
+    evidence_kinds=("python-ast-patterns",),
+    evaluation_maturity=EvaluationMaturity.SYNTHETIC_ONLY,
+)
 
 _RULE_ID = rule_tag(
     Scope.PYTHON,
@@ -180,3 +226,25 @@ def check_euler_rotation_matrix(
                 )
             )
     return findings
+
+
+def resolve_euler_rotation_matrix_policy(
+    config: QualityGateConfig,
+) -> EulerRotationMatrixPolicy:
+    """Resolve this linear-algebra review's strict feature policy."""
+    return require_policy(config.checks.euler_rotation_matrix, "euler_rotation_matrix")
+
+
+def run_euler_rotation_matrix_feature(
+    root: Path, files: Sequence[Path], policy: EulerRotationMatrixPolicy
+) -> list[Finding]:
+    """Run the configured ZYX rotation review with its typed policy."""
+    return check_euler_rotation_matrix(root, files, policy)
+
+
+ALPHUS_FEATURE: Final = FindingBuiltinFeature(
+    definition=ALPHUS_CHECK,
+    morphology=ALPHUS_MORPHOLOGY,
+    runner=run_euler_rotation_matrix_feature,
+    policy_resolver=resolve_euler_rotation_matrix_policy,
+)
