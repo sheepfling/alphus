@@ -40,6 +40,7 @@ from alphus.support.source_scanning import (
 from alphus.support.source_text import read_python_source
 
 PydanticComplaint: TypeAlias = Literal[
+    "erased-domain-output",
     "model-dump-domain-return",
     "finite-state-string-selector",
     "non-utc-persistence",
@@ -77,6 +78,15 @@ ALPHUS_COMPLAINT_CONTRACTS: Final = (
                     Framework.PYDANTIC,
                     Category.CORRECTNESS,
                     "model-dump-domain-return",
+                ),
+            ),
+            ComplaintEntry(
+                emitter="pydantic-practices",
+                tag=RuleTag(
+                    Scope.PYTHON,
+                    Framework.PYDANTIC,
+                    Category.CORRECTNESS,
+                    "erased-domain-output",
                 ),
             ),
             ComplaintEntry(
@@ -203,7 +213,7 @@ ALPHUS_CHECK: Final = FeatureDefinition(
     policy_field="pydantic_practices",
     policy_model=PydanticPracticePolicy,
     output_shape="findings",
-    summary="Reviews configured Pydantic model declarations and validation practices.",
+    summary="Reviews configured Pydantic declarations, validation, and domain-return contracts.",
     applies_to=("python", "pydantic"),
     domains=(),
     requires_files=True,
@@ -217,6 +227,12 @@ ALPHUS_MORPHOLOGY: Final = RuleMorphology(
             Framework.PYDANTIC,
             Category.CORRECTNESS,
             "model-dump-domain-return",
+        ),
+        RuleTag(
+            Scope.PYTHON,
+            Framework.PYDANTIC,
+            Category.CORRECTNESS,
+            "erased-domain-output",
         ),
         RuleTag(
             Scope.PYTHON,
@@ -1514,6 +1530,121 @@ def _declared_domain_return_dump_lines(
     return sorted(evidence)
 
 
+_OPAQUE_OUTPUT_NAMES = frozenset(
+    {
+        "Any",
+        "BaseModel",
+        "dict",
+        "JsonObject",
+        "JsonSerializable",
+        "JsonValue",
+        "Mapping",
+        "object",
+        "typing.Dict",
+        "typing.Any",
+        "typing.Mapping",
+        "typing_extensions.Any",
+        "builtins.object",
+        "collections.abc.Mapping",
+        "pydantic.BaseModel",
+    }
+)
+_MAPPING_OUTPUT_NAMES = frozenset(
+    {
+        "dict",
+        "typing.Dict",
+        "Mapping",
+        "typing.Mapping",
+        "collections.abc.Mapping",
+    }
+)
+_CONTAINER_OUTPUT_NAMES = frozenset(
+    {
+        "list",
+        "typing.List",
+        "Sequence",
+        "typing.Sequence",
+        "collections.abc.Sequence",
+        "tuple",
+        "typing.Tuple",
+    }
+)
+
+
+def _is_erased_output_annotation(
+    annotation: ast.expr, aliases: ImportAliases, *, depth: int = 0
+) -> bool:
+    """Recognize generic or JSON types that erase a declared output model."""
+    if depth >= 8:
+        return False
+    match annotation:
+        case ast.Constant(value=str() as source) if len(source) <= 4096:
+            try:
+                parsed = ast.parse(source, mode="eval").body
+            except (SyntaxError, ValueError, RecursionError):
+                return False
+            return _is_erased_output_annotation(parsed, aliases, depth=depth + 1)
+        case ast.Name() | ast.Attribute():
+            name = _annotation_name(annotation, aliases)
+            return name in _OPAQUE_OUTPUT_NAMES or (
+                name is not None
+                and name.rsplit(".", maxsplit=1)[-1]
+                in {"JsonObject", "JsonSerializable", "JsonValue"}
+            )
+        case ast.Subscript(value=container, slice=arguments):
+            name = _annotation_name(container, aliases)
+            match arguments:
+                case ast.Tuple(elts=elements):
+                    items = elements
+                case _:
+                    items = [arguments]
+            if name in _MAPPING_OUTPUT_NAMES or name in _CONTAINER_OUTPUT_NAMES:
+                return any(
+                    _is_erased_output_annotation(item, aliases, depth=depth + 1)
+                    for item in items
+                )
+            return False
+        case _:
+            return False
+
+
+def _annotation_name(annotation: ast.expr, aliases: ImportAliases) -> str | None:
+    """Resolve imported names, retaining unqualified builtin/type names."""
+    name = canonical_expression_name(annotation, aliases)
+    if name is not None:
+        return name
+    if isinstance(annotation, ast.Name):
+        return annotation.id
+    return None
+
+
+def _declared_erased_domain_return_lines(
+    module: ast.Module,
+    contract: PydanticDomainReturnContract,
+    aliases: ImportAliases,
+) -> list[tuple[int, str]]:
+    """Find exact selected APIs whose annotations erase a promised domain result."""
+    selected: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
+
+    def visit(statements: Sequence[ast.stmt], scope: tuple[str, ...]) -> None:
+        for statement in statements:
+            match statement:
+                case ast.ClassDef(name=name, body=body):
+                    visit(body, (*scope, name))
+                case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+                    selected.setdefault(".".join((*scope, name)), []).append(statement)
+                case _:
+                    pass
+
+    visit(module.body, ())
+    evidence: set[tuple[int, str]] = set()
+    for function in selected.get(contract.function, []):
+        annotation = function.returns
+        if annotation is not None and _is_erased_output_annotation(annotation, aliases):
+            evidence.add((function.lineno, ast.unparse(annotation)))
+    return sorted(evidence)
+
+
 def _binds_name(node: ast.AST, name: str) -> bool:
     match node:
         case ast.Name(id=bound, ctx=ast.Store() | ast.Del()):
@@ -1839,6 +1970,26 @@ def pydantic_practice_findings(
                         f"declared model parameter {parameter}. Review whether "
                         "serialization belongs at an I/O boundary; this advisory "
                         "does not prove the conversion is unsafe."
+                    ),
+                )
+            )
+        for line, annotation in _declared_erased_domain_return_lines(
+            module, contract, aliases
+        ):
+            findings.append(
+                Finding(
+                    rule_id=_pydantic_rule_id("erased-domain-output"),
+                    path=path,
+                    line=line,
+                    severity=policy.domain_return_severity,
+                    message=(
+                        f"Selected domain-output contract {contract.function} "
+                        f"names {contract.model}, but its return annotation "
+                        f"{annotation} erases that result schema. Return the "
+                        "validated domain record through its consumers and "
+                        "serialize only at an I/O boundary; this advisory "
+                        "depends on the declared contract and does not infer "
+                        "external API compatibility."
                     ),
                 )
             )
