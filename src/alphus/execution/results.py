@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Self, TypeAlias, cast
+from typing import NamedTuple, Self, TypeAlias, cast
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator
 
 from alphus.contracts.cli_policy import CliPolicyReport
-from alphus.contracts.cyclomatic import CyclomaticReport
+from alphus.contracts.cyclomatic import CyclomaticOption, CyclomaticReport
 from alphus.contracts.findings import (
     Diagnostic,
     Finding,
@@ -44,6 +44,36 @@ class _SharedUtilitiesWire(BaseModel):
     byte_hash_implementations: tuple[str, ...] = ()
 
 
+class _CyclomaticOptionPair(NamedTuple):
+    """The established positional option shape in direct-rule JSON."""
+
+    name: str
+    value: str
+
+
+_CYCLOMATIC_OPTION_PAIRS: TypeAdapter[tuple[_CyclomaticOptionPair, ...]] = TypeAdapter(
+    tuple[_CyclomaticOptionPair, ...]
+)
+
+
+def _decode_legacy_cyclomatic_options(value: object) -> object:
+    """Turn JSON [name, value] pairs into named options, without mutating the input."""
+    match value:
+        case Mapping():
+            backend = cast(Mapping[str, object], value)
+        case _:
+            return value
+    if "effective_options" not in backend:
+        return backend
+    pairs = _CYCLOMATIC_OPTION_PAIRS.validate_python(backend["effective_options"])
+    return {
+        **backend,
+        "effective_options": tuple(
+            CyclomaticOption(pair.name, pair.value) for pair in pairs
+        ),
+    }
+
+
 class _CyclomaticWire(BaseModel):
     """Validate the direct-rule report and diagnostic envelope together."""
 
@@ -52,6 +82,28 @@ class _CyclomaticWire(BaseModel):
     diagnostics: tuple[Diagnostic, ...]
     report: CyclomaticReport
     summary: str
+
+    @field_validator("report", mode="before")
+    @classmethod
+    def decode_report_options(cls, value: object) -> object:
+        """Decode option pairs before validating the full typed report."""
+        match value:
+            case Mapping():
+                report = cast(Mapping[str, object], value)
+            case _:
+                return value
+        backends = report.get("backends")
+        match backends:
+            case list():
+                return {
+                    **report,
+                    "backends": [
+                        _decode_legacy_cyclomatic_options(backend)
+                        for backend in cast(list[object], backends)
+                    ],
+                }
+            case _:
+                return report
 
 
 _FINDINGS: TypeAdapter[list[Finding]] = TypeAdapter(list[Finding])
