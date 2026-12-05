@@ -344,6 +344,33 @@ def manual_elimination_sites(
     )
 
 
+def _is_zero_based_enumerate(source: ast.expr, matrix_name: str) -> bool:
+    """Match only an implicit start or an explicitly supplied integer zero."""
+    if (
+        not isinstance(source, ast.Call)
+        or _id(source.func) != "enumerate"
+        or not source.args
+        or _id(source.args[0]) != matrix_name
+    ):
+        return False
+
+    if len(source.args) == 1:
+        if not source.keywords:
+            return True
+        if len(source.keywords) != 1 or source.keywords[0].arg != "start":
+            return False
+        start = source.keywords[0].value
+    elif len(source.args) == 2 and not source.keywords:
+        start = source.args[1]
+    else:
+        return False
+    return (
+        isinstance(start, ast.Constant)
+        and type(start.value) is int
+        and start.value == 0
+    )
+
+
 def _match_augmented_inverse(
     function: ast.FunctionDef, policy: ManualEliminationPolicy
 ) -> _Site | None:
@@ -408,10 +435,7 @@ def _match_augmented_inverse(
         or row_comp.is_async
         or row_index is None
         or row_name is None
-        or not isinstance(row_source, ast.Call)
-        or _id(row_source.func) != "enumerate"
-        or len(row_source.args) != 1
-        or _id(row_source.args[0]) != policy.matrix_name
+        or not _is_zero_based_enumerate(row_source, policy.matrix_name)
         or not isinstance(comp.elt.left.args[0], ast.Name)
         or comp.elt.left.args[0].id != row_name
         or identity_gen.ifs

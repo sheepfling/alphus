@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from alphus.config import ManualEliminationPolicy, QualityGateConfig
 from alphus.execution.dispatch import run_builtin_rule
 from alphus.gates.review.numerical.linear_algebra.manual_elimination import (
@@ -80,6 +82,34 @@ def test_matches_augmented_inverse_with_zero_guard_and_right_half_return() -> No
         7,
         8,
         12,
+    )
+
+
+@pytest.mark.parametrize(
+    "start_argument",
+    [", start=1", ", 1", ", start=offset", ", **options", ", start=False"],
+)
+def test_augmented_inverse_rejects_nonzero_or_ambiguous_row_indices(
+    start_argument: str,
+) -> None:
+    source = _AUGMENTED.replace(
+        "enumerate(matrix)", f"enumerate(matrix{start_argument})"
+    )
+
+    assert manual_elimination_sites(source, _policy(function_names=("_inverse",))) == []
+
+
+@pytest.mark.parametrize("start_argument", [", start=0", ", 0"])
+def test_augmented_inverse_matches_explicit_literal_zero_start(
+    start_argument: str,
+) -> None:
+    source = _AUGMENTED.replace(
+        "enumerate(matrix)", f"enumerate(matrix{start_argument})"
+    )
+
+    assert (
+        len(manual_elimination_sites(source, _policy(function_names=("_inverse",))))
+        == 1
     )
 
 
