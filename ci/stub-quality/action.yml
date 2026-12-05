@@ -44,8 +44,13 @@ runs:
         verification_root=$(mktemp -d "$RUNNER_TEMP/alphus-stub-quality.XXXXXX")
         "$CHECKER_BASE" -m venv "$verification_root/checker"
         "$TARGET_BASE" -m venv "$verification_root/target"
-        echo "ALPHUS_CHECKER_PYTHON=$verification_root/checker/bin/python" >> "$GITHUB_ENV"
-        echo "ALPHUS_TARGET_PYTHON=$verification_root/target/bin/python" >> "$GITHUB_ENV"
+        if [[ "$RUNNER_OS" == "Windows" ]]; then
+          python_path=Scripts/python.exe
+        else
+          python_path=bin/python
+        fi
+        echo "ALPHUS_CHECKER_PYTHON=$verification_root/checker/$python_path" >> "$GITHUB_ENV"
+        echo "ALPHUS_TARGET_PYTHON=$verification_root/target/$python_path" >> "$GITHUB_ENV"
     - name: Install checker and target prerequisites
       shell: bash
       env:
@@ -55,7 +60,7 @@ runs:
         ALPHUS_ROOT: ${{ github.action_path }}/../..
       run: |
         "$ALPHUS_CHECKER_PYTHON" -m pip install --disable-pip-version-check "$ALPHUS_ROOT" \
-          "mypy>=2.3" "pyright>=1.1.414"
+          "mypy>=2.3" "pyright>=1.1.414" "ty==0.0.91"
         if [[ "$WITH_TWINE" == "true" ]]; then
           "$ALPHUS_CHECKER_PYTHON" -m pip install --disable-pip-version-check "twine>=7.0"
         fi
