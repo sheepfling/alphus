@@ -145,17 +145,24 @@ def test_current_registration_contract_matches_pinned_mainline_baseline(
     baseline = _generate_inventory(
         root, baseline_root, tmp_path / "baseline-inventory.json"
     )
-    assert current.selector_count == baseline.selector_count + 2
+    assert current.selector_count == baseline.selector_count + 3
     assert current.shared_selection_surfaces == baseline.shared_selection_surfaces
     assert current.shared_reporting_surfaces == baseline.shared_reporting_surfaces
-    additions = {"argparse-precedence", "environment-boundary"}
-    assert {check.selector for check in current.checks} == (
-        {check.selector for check in baseline.checks} | additions
-    )
-    preserved = tuple(
-        check for check in current.checks if check.selector not in additions
-    )
-    for current_check, baseline_check in zip(preserved, baseline.checks, strict=True):
+    by_selector = {check.selector: check for check in current.checks}
+    environment = by_selector.pop("environment-boundary")
+    assert environment.policy_field == "environment_boundary"
+    assert environment.output_shape == "findings"
+    assert environment.requires_files is False
+    added = by_selector.pop("euler-rotation-matrix")
+    assert added.policy_field == "euler_rotation_matrix"
+    assert added.output_shape == "findings"
+    assert added.requires_files
+    argparse_check = by_selector.pop("argparse-precedence")
+    assert argparse_check.policy_field == "argparse_precedence"
+    assert argparse_check.output_shape == "findings"
+    assert set(by_selector) == {check.selector for check in baseline.checks}
+    for baseline_check in baseline.checks:
+        current_check = by_selector[baseline_check.selector]
         assert current_check.selector == baseline_check.selector
         assert current_check.policy_field == baseline_check.policy_field
         assert current_check.policy_fields == baseline_check.policy_fields
