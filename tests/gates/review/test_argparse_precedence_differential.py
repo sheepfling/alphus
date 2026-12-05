@@ -35,6 +35,13 @@ from alphus.gates.review.argparse_precedence import check_argparse_precedence
             0,
         ),
         (
+            "",
+            'child.add_argument("--output", dest="output_path", default="==SUPPRESS==")',
+            "==SUPPRESS==",
+            True,
+            0,
+        ),
+        (
             ', argument_default="constructor.txt"',
             'child.add_argument("--output", dest="output_path")',
             "constructor.txt",
@@ -124,6 +131,7 @@ from alphus.gates.review.argparse_precedence import check_argparse_precedence
         "implicit-none",
         "explicit-default",
         "action-suppress",
+        "literal-suppression-marker-is-an-ordinary-default",
         "constructor-default",
         "constructor-suppress",
         "set-before-inherited",

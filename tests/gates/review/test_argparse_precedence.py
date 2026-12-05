@@ -33,6 +33,7 @@ def _check(tmp_path: Path, source: str, **policy_options: object) -> list[Findin
     ("declarations", "value"),
     [
         ("child.add_argument('--output')", "None"),
+        ("child.add_argument('--output', default='==SUPPRESS==')", "'==SUPPRESS=='"),
         ("child.add_argument('--output', default='child.txt')", "'child.txt'"),
         ("child.set_defaults(output='command.txt')", "'command.txt'"),
         (
@@ -40,18 +41,18 @@ def _check(tmp_path: Path, source: str, **policy_options: object) -> list[Findin
             "'command.txt'",
         ),
         (
-            "child.set_defaults(output='command.txt')\n"
-            "child.add_argument('--output', default='child.txt')",
+            ("child.set_defaults(output='command.txt')\n"
+            "child.add_argument('--output', default='child.txt')"),
             "'child.txt'",
         ),
         (
-            "child.set_defaults(output='command.txt')\n"
-            "child.add_argument('--output', default=argparse.SUPPRESS)",
+            ("child.set_defaults(output='command.txt')\n"
+            "child.add_argument('--output', default=argparse.SUPPRESS)"),
             "'command.txt'",
         ),
         (
-            "child.add_argument('--output', default=argparse.SUPPRESS)\n"
-            "child.set_defaults(output='command.txt')",
+            ("child.add_argument('--output', default=argparse.SUPPRESS)\n"
+            "child.set_defaults(output='command.txt')"),
             "'command.txt'",
         ),
         (
@@ -85,7 +86,6 @@ def test_effective_defaults_report_overwrite(
     "declarations",
     [
         "child.add_argument('--output', default=argparse.SUPPRESS)",
-        "child.add_argument('--output', default='==SUPPRESS==')",
         "child.add_argument('--output', required=True)",
         "child.add_argument('--other-output')",
         "child.set_defaults(func=render)",
@@ -298,11 +298,22 @@ def test_intentional_override_exception_is_exact_path_and_destination(
     )
 
 
-def test_path_selection_exclusions_and_symlinks(tmp_path: Path) -> None:
+def test_path_selection_and_exclusions(tmp_path: Path) -> None:
     source = PREFIX + "child.add_argument('--output')"
     assert _check(tmp_path, source, source_paths=["src/**"]) == []
     assert _check(tmp_path, source, exclude=["consumer.py"]) == []
-    (tmp_path / "linked.py").symlink_to(tmp_path / "consumer.py")
+
+
+def test_symlinked_source_is_not_assessed(tmp_path: Path) -> None:
+    (tmp_path / "consumer.py").write_text(
+        PREFIX + "child.add_argument('--output')", encoding="utf-8"
+    )
+    try:
+        (tmp_path / "linked.py").symlink_to(tmp_path / "consumer.py")
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        pytest.skip("Windows test account cannot create symbolic links")
     policy = ArgparsePrecedencePolicy(extensions=(".py",), source_paths=("*.py",))
     assert check_argparse_precedence(tmp_path, [Path("linked.py")], policy) == []
 

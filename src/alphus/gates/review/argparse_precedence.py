@@ -216,7 +216,7 @@ def _keywords(call: ast.Call) -> dict[str, ast.expr]:
 def _literal(node: ast.expr) -> _Value:
     match node:
         case ast.Constant(value=str() | int() | float() | bool() | None as value):
-            return _Special.SUPPRESS if value == "==SUPPRESS==" else value
+            return value
         case _:
             return _Special.UNKNOWN
 
