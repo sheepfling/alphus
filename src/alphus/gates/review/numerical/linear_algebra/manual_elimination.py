@@ -210,6 +210,8 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
         or not isinstance(comp.elt, ast.BinOp)
         or not isinstance(comp.elt.op, ast.Div)
         or (value_name := _id(comp.elt.left)) is None
+        # The target binds inside the element expression, masking the pivot.
+        or value_name == diagonal
         or _id(comp.elt.right) != diagonal
     ):
         return None

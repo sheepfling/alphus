@@ -86,6 +86,32 @@ def test_matches_augmented_inverse_with_zero_guard_and_right_half_return() -> No
 
 
 @pytest.mark.parametrize(
+    ("source", "divisor", "function_name"),
+    [
+        (_SOURCE, "diagonal", "invert_matrix"),
+        (_AUGMENTED, "divisor", "_inverse"),
+    ],
+)
+def test_normalization_rejects_comprehension_target_shadowing_divisor(
+    source: str, divisor: str, function_name: str
+) -> None:
+    text = source.replace(
+        f"value / {divisor} for value", f"{divisor} / {divisor} for {divisor}"
+    )
+    assert text != source
+    assert (
+        manual_elimination_sites(text, _policy(function_names=(function_name,))) == []
+    )
+
+
+def test_normalization_allows_reusing_element_name_in_separate_comprehensions() -> None:
+    source = _SOURCE.replace(
+        "value / diagonal for value", "current / diagonal for current"
+    )
+    assert len(manual_elimination_sites(source, _policy())) == 1
+
+
+@pytest.mark.parametrize(
     "start_argument",
     [", start=1", ", 1", ", start=offset", ", **options", ", start=False"],
 )
