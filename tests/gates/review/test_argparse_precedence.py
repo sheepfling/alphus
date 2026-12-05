@@ -41,18 +41,24 @@ def _check(tmp_path: Path, source: str, **policy_options: object) -> list[Findin
             "'command.txt'",
         ),
         (
-            ("child.set_defaults(output='command.txt')\n"
-            "child.add_argument('--output', default='child.txt')"),
+            (
+                "child.set_defaults(output='command.txt')\n"
+                "child.add_argument('--output', default='child.txt')"
+            ),
             "'child.txt'",
         ),
         (
-            ("child.set_defaults(output='command.txt')\n"
-            "child.add_argument('--output', default=argparse.SUPPRESS)"),
+            (
+                "child.set_defaults(output='command.txt')\n"
+                "child.add_argument('--output', default=argparse.SUPPRESS)"
+            ),
             "'command.txt'",
         ),
         (
-            ("child.add_argument('--output', default=argparse.SUPPRESS)\n"
-            "child.set_defaults(output='command.txt')"),
+            (
+                "child.add_argument('--output', default=argparse.SUPPRESS)\n"
+                "child.set_defaults(output='command.txt')"
+            ),
             "'command.txt'",
         ),
         (
