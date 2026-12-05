@@ -321,11 +321,11 @@ def _pydantic_rule_id(complaint: PydanticComplaint) -> str:
     raise ValueError(f"unknown Pydantic complaint {complaint!r}")
 
 
-_DUMP_METHODS = frozenset({"model_dump", "model_dump_json"})
-_VALIDATION_METHODS = frozenset(
+_DUMP_METHODS: Final = frozenset({"model_dump", "model_dump_json"})
+_VALIDATION_METHODS: Final = frozenset(
     {"model_validate", "model_validate_json", "validate_python", "validate_json"}
 )
-_V1_DECORATORS = frozenset(
+_V1_DECORATORS: Final = frozenset(
     {
         "pydantic.validator",
         "pydantic.root_validator",
@@ -333,11 +333,11 @@ _V1_DECORATORS = frozenset(
         "pydantic.v1.root_validator",
     }
 )
-_V1_FUNCTIONS = frozenset({"pydantic.parse_obj_as", "pydantic.v1.parse_obj_as"})
-_V1_METHODS = frozenset(
+_V1_FUNCTIONS: Final = frozenset({"pydantic.parse_obj_as", "pydantic.v1.parse_obj_as"})
+_V1_METHODS: Final = frozenset(
     {"parse_obj", "parse_raw", "parse_file", "from_orm", "dict", "json", "schema"}
 )
-_FASTAPI_FACTORY_NAMES = frozenset(
+_FASTAPI_FACTORY_NAMES: Final = frozenset(
     {
         "fastapi.FastAPI",
         "fastapi.APIRouter",
@@ -345,7 +345,7 @@ _FASTAPI_FACTORY_NAMES = frozenset(
         "fastapi.routing.APIRouter",
     }
 )
-_FASTAPI_ROUTE_METHODS = frozenset(
+_FASTAPI_ROUTE_METHODS: Final = frozenset(
     {"get", "put", "post", "delete", "options", "head", "patch", "trace", "api_route"}
 )
 
@@ -1530,7 +1530,7 @@ def _declared_domain_return_dump_lines(
     return sorted(evidence)
 
 
-_OPAQUE_OUTPUT_NAMES = frozenset(
+_OPAQUE_OUTPUT_NAMES: Final = frozenset(
     {
         "Any",
         "BaseModel",
@@ -1549,7 +1549,7 @@ _OPAQUE_OUTPUT_NAMES = frozenset(
         "pydantic.BaseModel",
     }
 )
-_MAPPING_OUTPUT_NAMES = frozenset(
+_MAPPING_OUTPUT_NAMES: Final = frozenset(
     {
         "dict",
         "typing.Dict",
@@ -1558,7 +1558,7 @@ _MAPPING_OUTPUT_NAMES = frozenset(
         "collections.abc.Mapping",
     }
 )
-_CONTAINER_OUTPUT_NAMES = frozenset(
+_CONTAINER_OUTPUT_NAMES: Final = frozenset(
     {
         "list",
         "typing.List",
