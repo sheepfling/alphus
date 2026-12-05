@@ -55,8 +55,8 @@ _CYCLOMATIC_OPTION_PAIRS: TypeAdapter[tuple[_CyclomaticOptionPair, ...]] = TypeA
 )
 
 
-def _cyclomatic_backend_from_wire(value: object) -> object:
-    """Adapt option pairs without bypassing the backend contract validation."""
+def _decode_legacy_cyclomatic_options(value: object) -> object:
+    """Turn JSON [name, value] pairs into named options, without mutating the input."""
     match value:
         case Mapping():
             backend = cast(Mapping[str, object], value)
@@ -84,8 +84,8 @@ class _CyclomaticWire(BaseModel):
 
     @field_validator("report", mode="before")
     @classmethod
-    def adapt_report_options(cls, value: object) -> object:
-        """Keep legacy pairs at the wire boundary and named options internally."""
+    def decode_report_options(cls, value: object) -> object:
+        """Decode option pairs before validating the full typed report."""
         match value:
             case Mapping():
                 report = cast(Mapping[str, object], value)
@@ -97,7 +97,7 @@ class _CyclomaticWire(BaseModel):
                 return {
                     **report,
                     "backends": [
-                        _cyclomatic_backend_from_wire(backend)
+                        _decode_legacy_cyclomatic_options(backend)
                         for backend in cast(list[object], backends)
                     ],
                 }

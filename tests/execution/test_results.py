@@ -14,7 +14,7 @@ from alphus.contracts.cyclomatic import (
     CyclomaticReport,
 )
 from alphus.contracts.findings import Diagnostic
-from alphus.execution.results import diagnostics_from_json
+from alphus.execution.results import _CyclomaticWire, diagnostics_from_json
 from alphus.gates.source.cyclomatic_complexity import report_payload, report_summary
 
 
@@ -78,6 +78,10 @@ def test_cyclomatic_json_decodes_legacy_option_pairs(
     assert json.loads(encoded)["report"]["backends"][0]["effective_options"] == [
         [option.name, option.value] for option in backend.effective_options
     ]
+    payload = json.loads(encoded)
+    wire = _CyclomaticWire.model_validate(payload)
+    assert wire.report.backends[0].effective_options == backend.effective_options
+    assert payload == json.loads(encoded), "decoding must not rewrite the input object"
     assert diagnostics_from_json("cyclomatic-complexity", encoded) == list(
         report.diagnostics
     )
