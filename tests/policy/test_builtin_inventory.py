@@ -145,10 +145,14 @@ def test_current_registration_contract_matches_pinned_mainline_baseline(
     baseline = _generate_inventory(
         root, baseline_root, tmp_path / "baseline-inventory.json"
     )
-    assert current.selector_count == baseline.selector_count + 1
+    assert current.selector_count == baseline.selector_count + 2
     assert current.shared_selection_surfaces == baseline.shared_selection_surfaces
     assert current.shared_reporting_surfaces == baseline.shared_reporting_surfaces
     by_selector = {check.selector: check for check in current.checks}
+    environment = by_selector.pop("environment-boundary")
+    assert environment.policy_field == "environment_boundary"
+    assert environment.output_shape == "findings"
+    assert environment.requires_files is False
     added = by_selector.pop("euler-rotation-matrix")
     assert added.policy_field == "euler_rotation_matrix"
     assert added.output_shape == "findings"
