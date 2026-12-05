@@ -28,7 +28,7 @@ def factorize(matrix, n):
     return lower
 """
 
-_WOLF_COVARIANCE = """\
+_SYNTHETIC_COVARIANCE = """\
 import math
 
 def _covariance(matrix, label):
@@ -67,8 +67,8 @@ def test_recognizes_coordinated_lower_factorization_recurrence() -> None:
     assert lines[0] == (5, 6, 7, 11)
 
 
-def test_recognizes_wolf_covariance_recurrence_with_shared_intermediate() -> None:
-    lines = cholesky_recurrence_lines(_WOLF_COVARIANCE, _policy())
+def test_recognizes_covariance_recurrence_with_shared_intermediate() -> None:
+    lines = cholesky_recurrence_lines(_SYNTHETIC_COVARIANCE, _policy())
 
     assert len(lines) == 1
 

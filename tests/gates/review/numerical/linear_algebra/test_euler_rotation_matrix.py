@@ -3,7 +3,7 @@ from alphus.gates.review.numerical.linear_algebra.euler_rotation_matrix import (
     euler_rotation_matrix_sites,
 )
 
-_WOLF_SOURCE = """\
+_SYNTHETIC_EULER_SOURCE = """\
 import math
 
 def _source_covariance(angles):
@@ -38,15 +38,15 @@ def _policy(**updates: object) -> EulerRotationMatrixPolicy:
     )
 
 
-def test_recognizes_removed_wolf_zyx_euler_matrix() -> None:
-    sites = euler_rotation_matrix_sites(_WOLF_SOURCE, _policy())
+def test_recognizes_zyx_euler_matrix() -> None:
+    sites = euler_rotation_matrix_sites(_SYNTHETIC_EULER_SOURCE, _policy())
 
     assert [(site.function, site.line) for site in sites] == [("_source_covariance", 9)]
 
 
 def test_recognizes_nested_tuple_matrix_containers() -> None:
     tuple_matrix = (
-        _WOLF_SOURCE.replace("rotation = [\n", "rotation = (\n")
+        _SYNTHETIC_EULER_SOURCE.replace("rotation = [\n", "rotation = (\n")
         .replace("    ]\n", "    )\n")
         .replace("        [", "        (")
         .replace("],\n", "),\n")
@@ -56,7 +56,7 @@ def test_recognizes_nested_tuple_matrix_containers() -> None:
 
 
 def test_rejects_altered_signs_and_library_rotation_calls() -> None:
-    changed_sign = _WOLF_SOURCE.replace(
+    changed_sign = _SYNTHETIC_EULER_SOURCE.replace(
         "cy * sp * sr - sy * cr", "cy * sp * sr + sy * cr"
     )
     library_call = """\
@@ -71,11 +71,11 @@ def _source_covariance(angles):
 
 
 def test_configured_function_and_trigonometric_bindings_are_required() -> None:
-    wrong_angle = _WOLF_SOURCE.replace("math.cos(pitch)", "math.cos(yaw)")
+    wrong_angle = _SYNTHETIC_EULER_SOURCE.replace("math.cos(pitch)", "math.cos(yaw)")
 
     assert (
         euler_rotation_matrix_sites(
-            _WOLF_SOURCE, _policy(function_names=("another_function",))
+            _SYNTHETIC_EULER_SOURCE, _policy(function_names=("another_function",))
         )
         == []
     )
