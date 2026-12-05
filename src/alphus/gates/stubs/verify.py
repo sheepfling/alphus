@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import os
 import shutil
@@ -16,11 +15,19 @@ from contextlib import nullcontext, redirect_stdout
 from email import policy as email_policy
 from email.parser import BytesParser
 from pathlib import Path, PurePosixPath
-from typing import Annotated, Literal, NoReturn
+from typing import Annotated, Literal
 
+import typer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 import alphus_stub_quality
+from alphus.gates.stubs._typer_cli import (
+    OutputMode,
+    checker_names,
+    human_usage_error,
+    output_flags,
+    parse_options,
+)
 from alphus.gates.stubs.checker_reports import FixtureReport
 from alphus.gates.stubs.declarations import DeclarationReport
 from alphus.gates.stubs.declarations import render_human as render_declarations
@@ -453,7 +460,7 @@ def _verification_lanes(
 
 
 def system_exit_code(value: int | str | None) -> int:
-    """Normalize argparse and stage exceptions without losing numeric exits."""
+    """Normalize CLI and stage exceptions without losing numeric exits."""
     if isinstance(value, int):
         return value
     return 0 if value is None else 1
@@ -466,47 +473,52 @@ def system_exit_reason(value: int | str | None) -> str:
     return f"verification failed with exit {system_exit_code(value)}"
 
 
-class VerificationParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
+_PROGRAM = "alphus-stub-quality"
+_app = typer.Typer(add_completion=False, help=__doc__)
+
+
+@_app.command()
+def _options(
+    root: Annotated[Path, typer.Option("--root")],
+    config: Annotated[Path, typer.Option("--config")] = Path("stub-quality.json"),
+    with_twine: Annotated[bool, typer.Option("--with-twine")] = False,
+    target_python: Annotated[str | None, typer.Option("--target-python")] = None,
+    report: Annotated[Path | None, typer.Option("--report")] = None,
+    output: Annotated[OutputMode, typer.Option("--output")] = "human",
+    checkers: Annotated[list[str] | None, typer.Option("--checkers")] = None,
+) -> VerificationOptions:
+    return VerificationOptions(
+        root=root,
+        config=config,
+        with_twine=with_twine,
+        target_python=(
+            target_python
+            if target_python is not None
+            else os.environ.get("ALPHUS_TARGET_PYTHON", current_python_executable())
+        ),
+        report=report,
+        output=output,
+        checkers=checker_names(checkers) if checkers is not None else None,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
-    json_output = "--output=json" in arguments or any(
-        value == "--output"
-        and index + 1 < len(arguments)
-        and arguments[index + 1] == "json"
-        for index, value in enumerate(arguments)
-    )
-    parser = VerificationParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=Path("stub-quality.json"))
-    parser.add_argument("--with-twine", action="store_true")
-    parser.add_argument(
-        "--target-python",
-        default=os.environ.get("ALPHUS_TARGET_PYTHON", current_python_executable()),
-    )
-    parser.add_argument("--report", type=Path)
-    parser.add_argument("--output", choices=("human", "json"), default="human")
-    parser.add_argument("--checkers", choices=("mypy", "pyright", "ty"), nargs="+")
+    output_requests = output_flags(arguments)
+    json_output = "json" in output_requests
     reports: list[VerificationReport] = []
     options: VerificationOptions | None = None
     code = 0
     reason = ""
     try:
         with redirect_stdout(sys.stderr) if json_output else nullcontext():
-            if (
-                sum(
-                    value == "--output" or value.startswith("--output=")
-                    for value in arguments
-                )
-                > 1
-            ):
+            if len(output_requests) > 1:
                 raise ValueError("--output must be supplied at most once")
-            options = VerificationOptions.model_validate(
-                vars(parser.parse_args(arguments))
+            options = parse_options(
+                _app, arguments, name=_PROGRAM, result_type=VerificationOptions
             )
+            if options is None:
+                return 0
             if options.report is not None:
                 options.report.unlink(missing_ok=True)
             code = _run_verification(options, reports)
@@ -517,7 +529,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         reason = system_exit_reason(error.code)
     except (ValueError, OSError) as error:
         if not json_output:
-            parser.exit(2, f"{parser.prog}: error: {error}\n")
+            human_usage_error(_PROGRAM, str(error))
         code = 2
         reason = str(error)
     if code:

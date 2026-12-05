@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 import subprocess
@@ -12,8 +11,18 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
+from typing import Annotated
 
+import typer
+
+from alphus.gates.stubs._typer_cli import (
+    CheckerName,
+    OutputMode,
+    checker_names,
+    human_usage_error,
+    output_flags,
+    parse_options,
+)
 from alphus.gates.stubs.checker_reports import (
     FixtureCaseResult,
     FixtureReport,
@@ -498,77 +507,98 @@ def evaluate_suite(
     )
 
 
-class FixtureArgumentParser(argparse.ArgumentParser):
-    """Keep JSON argument failures inside the versioned result contract."""
-
-    json_output: bool = False
-
-    def error(self, message: str) -> NoReturn:
-        if self.json_output:
-            raise ValueError(message)
-        super().error(message)
+_PROGRAM = "alphus-typing-fixtures"
+_app = typer.Typer(add_completion=False, help=__doc__)
 
 
-def _main(argv: Sequence[str], *, json_output: bool) -> int:
-    parser = FixtureArgumentParser(description=__doc__)
-    parser.json_output = json_output
-    parser.add_argument("--output", choices=("human", "json"), default="human")
-    parser.add_argument("--positive-fixture", required=True, type=Path)
-    parser.add_argument("--negative-fixture", required=True, type=Path)
-    parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument(
-        "--checkers",
-        nargs="+",
-        choices=tuple(checker.name for checker in AVAILABLE_CHECKERS),
-        default=tuple(checker.name for checker in DEFAULT_CHECKERS),
+@dataclass(frozen=True, slots=True)
+class _FixtureOptions:
+    positive_fixture: Path
+    negative_fixture: Path
+    root: Path
+    checkers: tuple[CheckerName, ...]
+    output: OutputMode
+    target_python: str | None
+    python_version: str | None
+    expected_count: int | None
+    mypy_diagnostic: tuple[str, ...]
+    pyright_diagnostic: tuple[str, ...]
+    ty_diagnostic: tuple[str, ...]
+
+
+@_app.command()
+def _options(
+    positive_fixture: Annotated[Path, typer.Option("--positive-fixture")],
+    negative_fixture: Annotated[Path, typer.Option("--negative-fixture")],
+    root: Annotated[Path, typer.Option("--root")],
+    checkers: Annotated[list[str] | None, typer.Option("--checkers")] = None,
+    output: Annotated[OutputMode, typer.Option("--output")] = "human",
+    target_python: Annotated[str | None, typer.Option("--target-python")] = None,
+    python_version: Annotated[str | None, typer.Option("--python-version")] = None,
+    expected_count: Annotated[int | None, typer.Option("--expected-count")] = None,
+    mypy_diagnostic: Annotated[
+        list[str] | None, typer.Option("--mypy-diagnostic")
+    ] = None,
+    pyright_diagnostic: Annotated[
+        list[str] | None, typer.Option("--pyright-diagnostic")
+    ] = None,
+    ty_diagnostic: Annotated[list[str] | None, typer.Option("--ty-diagnostic")] = None,
+) -> _FixtureOptions:
+    return _FixtureOptions(
+        positive_fixture=positive_fixture,
+        negative_fixture=negative_fixture,
+        root=root,
+        checkers=checker_names(
+            checkers
+            if checkers is not None
+            else tuple(checker.name for checker in DEFAULT_CHECKERS)
+        ),
+        output=output,
+        target_python=target_python,
+        python_version=python_version,
+        expected_count=expected_count,
+        mypy_diagnostic=tuple(mypy_diagnostic or ()),
+        pyright_diagnostic=tuple(pyright_diagnostic or ()),
+        ty_diagnostic=tuple(ty_diagnostic or ()),
     )
-    parser.add_argument("--target-python")
-    parser.add_argument("--python-version")
-    parser.add_argument("--expected-count", type=int)
-    parser.add_argument("--mypy-diagnostic", action="append", default=[])
-    parser.add_argument("--pyright-diagnostic", action="append", default=[])
-    parser.add_argument("--ty-diagnostic", action="append", default=[])
-    options = parser.parse_args(argv)
-    if sum(arg == "--output" or arg.startswith("--output=") for arg in argv) > 1:
-        parser.error("--output must be supplied at most once")
 
+
+def _run(options: _FixtureOptions) -> int:
     if options.expected_count is not None and options.expected_count < 1:
-        parser.error("--expected-count must be a positive integer")
+        raise ValueError("--expected-count must be a positive integer")
     if len(options.checkers) != len(set(options.checkers)):
-        parser.error("--checkers must not contain duplicates")
+        raise ValueError("--checkers must not contain duplicates")
     by_name = {checker.name: checker for checker in AVAILABLE_CHECKERS}
     checkers = tuple(by_name[name] for name in options.checkers)
     for checker in checkers:
         probe = probe_python_module(current_python_executable(), checker.module)
         if not probe.available:
-            parser.error(
+            raise ValueError(
                 f"{checker.name} is not installed in {current_python_executable()}; "
                 f"install it or remove it from --checkers"
             )
-    try:
-        if options.target_python is not None:
-            target = probe_python(options.target_python)
-            if options.python_version not in (None, target.minor):
-                raise ValueError(
-                    f"--python-version {options.python_version} disagrees with "
-                    f"target Python {target.minor}"
-                )
-            options.target_python = target.executable
-            options.python_version = target.minor
-        report = evaluate_suite(
-            options.positive_fixture,
-            options.negative_fixture,
-            root=options.root,
-            expected_count=options.expected_count,
-            mypy_diagnostics=options.mypy_diagnostic,
-            pyright_diagnostics=options.pyright_diagnostic,
-            ty_diagnostics=options.ty_diagnostic,
-            checkers=checkers,
-            target_python=options.target_python,
-            python_version=options.python_version,
-        )
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
+    target_python = options.target_python
+    python_version = options.python_version
+    if target_python is not None:
+        target = probe_python(target_python)
+        if python_version not in (None, target.minor):
+            raise ValueError(
+                f"--python-version {python_version} disagrees with target Python {target.minor}"
+            )
+        target_python = target.executable
+        python_version = target.minor
+    report = evaluate_suite(
+        options.positive_fixture,
+        options.negative_fixture,
+        root=options.root,
+        expected_count=options.expected_count,
+        mypy_diagnostics=options.mypy_diagnostic,
+        pyright_diagnostics=options.pyright_diagnostic,
+        ty_diagnostics=options.ty_diagnostic,
+        checkers=checkers,
+        target_python=target_python,
+        python_version=python_version,
+    )
     if options.output == "json":
         print(report.model_dump_json())
     else:
@@ -579,19 +609,18 @@ def _main(argv: Sequence[str], *, json_output: bool) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
-    # Detect requested rendering without emitting argparse's human error output.
-    # The real parser still validates every argument below.
-    json_output = False
-    for index, argument in enumerate(arguments):
-        if argument.startswith("--output="):
-            json_output = argument == "--output=json"
-        elif argument == "--output" and index + 1 < len(arguments):
-            json_output = arguments[index + 1] == "json"
+    outputs = output_flags(arguments)
+    json_output = bool(outputs) and outputs[-1] == "json"
     try:
-        return _main(arguments, json_output=json_output)
+        if len(outputs) > 1:
+            raise ValueError("--output must be supplied at most once")
+        options = parse_options(
+            _app, arguments, name=_PROGRAM, result_type=_FixtureOptions
+        )
+        return 0 if options is None else _run(options)
     except (OSError, ValueError, SyntaxError) as error:
         if not json_output:
-            raise
+            human_usage_error(_PROGRAM, str(error))
         print(FixtureReport(passed=False, errors=(str(error),)).model_dump_json())
         return 2
 

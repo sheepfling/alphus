@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal, NoReturn, Self
+from typing import Annotated, Literal, Self
 
+import typer
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphus.gates.stubs._typer_cli import (
+    CHECKER_NAMES,
+    CheckerName,
+    OutputMode,
+    checker_names,
+    output_flags,
+    parse_options,
+)
 from alphus.gates.stubs.checker_reports import (
     NativeDiagnostic,
     PyrightReport,
@@ -38,8 +47,7 @@ print(json.dumps({'distribution': record.metadata['Name'], 'files': files,
 """
 
 
-CheckerName = Literal["mypy", "pyright", "ty"]
-DEFAULT_CHECKERS: tuple[CheckerName, ...] = ("mypy", "pyright", "ty")
+DEFAULT_CHECKERS = CHECKER_NAMES
 MAX_CAPTURE = 50_000
 
 
@@ -493,39 +501,47 @@ def render_human(report: DeclarationReport) -> str:
     return "\n".join(lines)
 
 
-class DeclarationArgumentParser(argparse.ArgumentParser):
-    """Route parse errors through the same versioned result envelope."""
-
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
+_PROGRAM = "alphus-stub-declarations"
+_app = typer.Typer(add_completion=False, help=__doc__)
 
 
-def requested_output(arguments: Sequence[str]) -> str:
-    """Recover only the output channel even if required arguments are missing."""
-    output = "human"
-    for index, argument in enumerate(arguments):
-        if argument.startswith("--output="):
-            output = argument.removeprefix("--output=")
-        elif argument == "--output" and index + 1 < len(arguments):
-            output = arguments[index + 1]
-    return output
+@dataclass(frozen=True, slots=True)
+class _DeclarationOptions:
+    distribution: str
+    target_python: str
+    checkers: tuple[CheckerName, ...]
+    output: OutputMode
+
+
+@_app.command()
+def _options(
+    distribution: Annotated[str, typer.Option("--distribution")],
+    target_python: Annotated[str, typer.Option("--target-python")],
+    checkers: Annotated[list[str] | None, typer.Option("--checkers")] = None,
+    output: Annotated[OutputMode, typer.Option("--output")] = "human",
+) -> _DeclarationOptions:
+    return _DeclarationOptions(
+        distribution,
+        target_python,
+        checker_names(checkers) if checkers is not None else DEFAULT_CHECKERS,
+        output,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = tuple(sys.argv[1:] if argv is None else argv)
-    parser = DeclarationArgumentParser(description=__doc__)
-    parser.add_argument("--distribution", required=True)
-    parser.add_argument("--target-python", required=True)
-    parser.add_argument(
-        "--checkers", nargs="+", choices=DEFAULT_CHECKERS, default=DEFAULT_CHECKERS
-    )
-    parser.add_argument("--output", choices=("human", "json"), default="human")
-    output = requested_output(arguments)
+    outputs = output_flags(arguments)
+    output = outputs[-1] if outputs else "human"
     try:
-        args = parser.parse_args(arguments)
+        args = parse_options(
+            _app, arguments, name=_PROGRAM, result_type=_DeclarationOptions
+        )
+        if args is None:
+            return 0
         report = verify_declarations(
             args.distribution, args.target_python, args.checkers
         )
+        output = args.output
     except ValueError as failure:
         report = DeclarationReport(
             distribution="", errors=(str(failure),), passed=False
