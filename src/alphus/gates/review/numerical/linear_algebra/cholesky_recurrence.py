@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 from alphus.config import QualityGateConfig
 from alphus.contracts.findings import Finding
@@ -261,6 +261,106 @@ def _contains_source_index(node: ast.AST, first: str, second: str) -> bool:
     return False
 
 
+class _StatementContext(NamedTuple):
+    statement: ast.stmt
+    preceding: tuple[ast.stmt, ...]
+
+
+def _statement_contexts(
+    statements: Sequence[ast.stmt], preceding: tuple[ast.stmt, ...] = ()
+) -> Iterator[_StatementContext]:
+    """Walk supported if arms without carrying bindings across siblings."""
+    for statement in statements:
+        yield _StatementContext(statement, preceding)
+        if isinstance(statement, ast.If):
+            yield from _statement_contexts(statement.body, preceding)
+            yield from _statement_contexts(statement.orelse, preceding)
+        preceding = (*preceding, statement)
+
+
+def _reduction_line(
+    context: _StatementContext,
+    expression: ast.expr,
+    factor: str,
+    row: str,
+    column: str,
+    *,
+    diagonal: bool,
+) -> int | None:
+    # Only preceding direct assignments and the result assignment itself
+    # provide reductions: neither sibling arms nor later assignments apply.
+    candidates = (*context.preceding, context.statement)
+    for candidate in reversed(candidates):
+        if not isinstance(candidate, ast.Assign):
+            continue
+        result = _sum_product_name((candidate,), row, column)
+        if result is None:
+            continue
+        name, line, sum_factor, call = result
+        if sum_factor != factor:
+            continue
+        if name is not None and any(
+            statement is not candidate
+            and isinstance(target := _assignment_target(statement), ast.Name)
+            and target.id == name
+            for statement in context.preceding
+        ):
+            continue
+        if diagonal:
+            matches = _uses_sum_reduction(
+                expression, name, call, row, column, context.preceding
+            )
+        else:
+            matches = _sum_difference(
+                expression, name, call, row, column, context.preceding
+            )
+        if matches:
+            return line
+    return None
+
+
+def _match_triangular_body(
+    inner: ast.For, row: str, column: str, sqrt_helpers: tuple[str, ...]
+) -> tuple[int, int] | None:
+    for branch in _statement_contexts(inner.body):
+        diagonal = _diagonal_if(branch.statement, row, column)
+        if diagonal is None:
+            continue
+        for equality in _statement_contexts(diagonal.body, branch.preceding):
+            target = _assignment_target(equality.statement)
+            factor = _target_factor(target, row, column) if target is not None else None
+            value = _assignment_value(equality.statement)
+            if (
+                factor is None
+                or not isinstance(value, ast.Call)
+                or len(value.args) != 1
+                or value.keywords
+                or qualified_call_name(value.func) not in sqrt_helpers
+            ):
+                continue
+            sum_line = _reduction_line(
+                equality, value, factor, row, column, diagonal=True
+            )
+            if sum_line is None:
+                continue
+            for inequality in _statement_contexts(diagonal.orelse, branch.preceding):
+                target = _assignment_target(inequality.statement)
+                if target is None or _target_factor(target, row, column) != factor:
+                    continue
+                value = _assignment_value(inequality.statement)
+                if (
+                    isinstance(value, ast.BinOp)
+                    and isinstance(value.op, ast.Div)
+                    and _index(value.right, factor, column, column)
+                    and _reduction_line(
+                        inequality, value.left, factor, row, column, diagonal=False
+                    )
+                    is not None
+                ):
+                    return sum_line, inequality.statement.lineno
+    return None
+
+
 def _match_function(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     sqrt_helpers: tuple[str, ...],
@@ -278,83 +378,9 @@ def _match_function(
             column, inner = inner_match
             if column == row or not _is_triangular_bound(inner, row):
                 continue
-            statements = inner.body
-            for node in ast.walk(inner):
-                diagonal = _diagonal_if(node, row, column)
-                if diagonal is None:
-                    continue
-                sum_result = _sum_product_name(statements, row, column)
-                if sum_result is None:
-                    continue
-                sum_name, sum_line, sum_factor, sum_call = sum_result
-                factor: str | None = None
-                sqrt_line: int | None = None
-                diagonal_assignment: ast.Assign | None = None
-                # Only a direct assignment in the equality arm is diagonal
-                # evidence; walking the full If also visits its non-diagonal else.
-                for candidate in ast.walk(
-                    ast.Module(body=diagonal.body, type_ignores=[])
-                ):
-                    target = _assignment_target(candidate)
-                    target_factor = (
-                        _target_factor(target, row, column)
-                        if target is not None
-                        else None
-                    )
-                    if target_factor is None:
-                        continue
-                    match candidate:
-                        case (
-                            ast.Assign(
-                                value=ast.Call(func=func, args=[_], keywords=[])
-                            ) as assignment
-                        ) if qualified_call_name(func) in sqrt_helpers:
-                            sqrt_line = assignment.lineno
-                            factor = target_factor
-                            diagonal_assignment = assignment
-                        case _:
-                            continue
-                if sqrt_line is None:
-                    continue
-                if (
-                    factor is None
-                    or factor != sum_factor
-                    or diagonal_assignment is None
-                ):
-                    continue
-                # Check the declared summation result is the subtractand and the
-                # lower-triangle recurrence divides by the earlier diagonal.
-                diagonal_value = _assignment_value(diagonal_assignment)
-                if diagonal_value is None or not _uses_sum_reduction(
-                    diagonal_value, sum_name, sum_call, row, column, statements
-                ):
-                    continue
-                for candidate in ast.walk(
-                    ast.Module(body=diagonal.orelse, type_ignores=[])
-                ):
-                    target = _assignment_target(candidate)
-                    if target is None or _target_factor(target, row, column) != factor:
-                        continue
-                    match candidate:
-                        case (
-                            ast.Assign(
-                                value=ast.BinOp(
-                                    left=difference,
-                                    op=ast.Div(),
-                                    right=denominator,
-                                )
-                            ) as assignment
-                        ) if _sum_difference(
-                            difference, sum_name, sum_call, row, column, statements
-                        ) and _index(denominator, factor, column, column):
-                            return (
-                                outer.lineno,
-                                inner.lineno,
-                                sum_line,
-                                assignment.lineno,
-                            )
-                        case _:
-                            continue
+            found = _match_triangular_body(inner, row, column, sqrt_helpers)
+            if found is not None:
+                return outer.lineno, inner.lineno, *found
     return None
 
 

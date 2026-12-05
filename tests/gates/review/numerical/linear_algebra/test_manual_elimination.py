@@ -113,6 +113,35 @@ def test_augmented_inverse_matches_explicit_literal_zero_start(
     )
 
 
+@pytest.mark.parametrize(
+    "shadow",
+    [
+        "float = lambda value: 1.0",
+        "from custom import iterate as enumerate",
+        "list = lambda row: []",
+        "def len(matrix): return 0",
+    ],
+)
+def test_augmented_inverse_rejects_shadowed_initializer_builtins(shadow: str) -> None:
+    policy = _policy(function_names=("_inverse",))
+    assert manual_elimination_sites(shadow + "\n" + _AUGMENTED, policy) == []
+    assert len(manual_elimination_sites(shadow + "\n" + _SOURCE, _policy())) == 1
+
+
+def test_augmented_inverse_rejects_local_shadowing_of_initializer_builtins() -> None:
+    source = (
+        _AUGMENTED.replace(
+            "for i, row in enumerate(matrix)", "for i, float in enumerate(matrix)"
+        )
+        .replace("list(row)", "list(float)")
+        .replace(
+            "return [row[size:] for row in rows]",
+            "return [float[size:] for float in rows]",
+        )
+    )
+    assert manual_elimination_sites(source, _policy(function_names=("_inverse",))) == []
+
+
 def test_augmented_inverse_respects_configured_function_scope() -> None:
     nested = "def wrapper():\n" + "\n".join(
         "    " + line for line in _AUGMENTED.splitlines()

@@ -310,11 +310,17 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
         pivot_value,
         policy.matrix_name,
     )
-    if len(set(roles)) != len(roles) or set(roles) & {"max", "range", "abs", "zip"}:
+    if len(set(roles)) != len(roles) or set(roles) & _ELIMINATION_BUILTINS:
         return None
     return _Site(
         function.name, choose.lineno, swap.lineno, normalize.lineno, update.lineno
     )
+
+
+_ELIMINATION_BUILTINS: Final = frozenset({"range", "max", "abs", "zip"})
+_AUGMENTED_INITIALIZER_BUILTINS: Final = frozenset(
+    {"len", "list", "float", "enumerate"}
+)
 
 
 def manual_elimination_sites(
@@ -325,7 +331,7 @@ def manual_elimination_sites(
         tree = ast.parse(source)
     except SyntaxError:
         return []
-    if _module_shadows_elimination_builtins(tree):
+    if _module_shadows_builtins(tree, _ELIMINATION_BUILTINS):
         return []
     direct = configured_function_observations(
         source,
@@ -333,11 +339,15 @@ def manual_elimination_sites(
         lambda function: _match(function, policy),
         lambda site: (site.function, site.pivot_line),
     )
-    augmented = configured_function_observations(
-        source,
-        policy.function_names,
-        lambda function: _match_augmented_inverse(function, policy),
-        lambda site: (site.function, site.pivot_line),
+    augmented = (
+        []
+        if _module_shadows_builtins(tree, _AUGMENTED_INITIALIZER_BUILTINS)
+        else configured_function_observations(
+            source,
+            policy.function_names,
+            lambda function: _match_augmented_inverse(function, policy),
+            lambda site: (site.function, site.pivot_line),
+        )
     )
     return sorted(
         {*direct, *augmented}, key=lambda site: (site.function, site.pivot_line)
@@ -441,6 +451,8 @@ def _match_augmented_inverse(
         or identity_gen.ifs
         or identity_gen.is_async
         or col_index is None
+        or {policy.matrix_name, size, rows, row_index, row_name, col_index}
+        & (_ELIMINATION_BUILTINS | _AUGMENTED_INITIALIZER_BUILTINS)
         or not isinstance(identity_gen.iter, ast.Call)
         or _id(identity_gen.iter.func) != "range"
         or len(identity_gen.iter.args) != 1
@@ -527,9 +539,8 @@ def _match_augmented_inverse(
     return _match(normalized, policy)
 
 
-def _module_shadows_elimination_builtins(tree: ast.Module) -> bool:
+def _module_shadows_builtins(tree: ast.Module, builtins: frozenset[str]) -> bool:
     """Abstain when module-scope bindings can replace required builtin calls."""
-    builtins = {"range", "max", "abs", "zip"}
     pending: list[ast.AST] = list(reversed(tree.body))
     while pending:
         node = pending.pop()
