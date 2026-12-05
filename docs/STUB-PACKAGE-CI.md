@@ -354,6 +354,13 @@ claiming a default skipping bug in those versions.
 ## Human and JSON serializers
 
 The verifier, fixture CLI and declaration CLI accept `--output human|json`.
+
+These standalone entry points use `argparse` for their existing flags and
+exit codes; the top-level `alphus` CLI uses Typer. The verifier handles parse
+errors itself so a caller that requested JSON receives one machine-readable
+failure report instead of argparse's default usage exit. A Typer migration is
+not required for the checker integration and should preserve that contract if
+undertaken separately.
 Human output remains the default. JSON mode emits **one JSON object on stdout**;
 progress and human diagnostics go to stderr. This applies to failed checks and
 preflight/configuration errors too. Exit status remains nonzero for failures.
