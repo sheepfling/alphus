@@ -18,6 +18,7 @@ from alphus.gates.stubs._typer_cli import (
     CHECKER_NAMES,
     CheckerName,
     OutputMode,
+    ParsedOptions,
     checker_names,
     output_flags,
     parse_options,
@@ -506,7 +507,7 @@ _app = typer.Typer(add_completion=False, help=__doc__)
 
 
 @dataclass(frozen=True, slots=True)
-class _DeclarationOptions:
+class _DeclarationOptions(ParsedOptions):
     distribution: str
     target_python: str
     checkers: tuple[CheckerName, ...]

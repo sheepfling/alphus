@@ -18,6 +18,7 @@ import typer
 from alphus.gates.stubs._typer_cli import (
     CheckerName,
     OutputMode,
+    ParsedOptions,
     checker_names,
     human_usage_error,
     output_flags,
@@ -512,7 +513,7 @@ _app = typer.Typer(add_completion=False, help=__doc__)
 
 
 @dataclass(frozen=True, slots=True)
-class _FixtureOptions:
+class _FixtureOptions(ParsedOptions):
     positive_fixture: Path
     negative_fixture: Path
     root: Path

@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 import alphus_stub_quality
 from alphus.gates.stubs._typer_cli import (
     OutputMode,
+    ParsedOptions,
     checker_names,
     human_usage_error,
     output_flags,
@@ -149,7 +150,7 @@ class VerificationReport(BaseModel):
     errors: tuple[str, ...] = ()
 
 
-class VerificationOptions(BaseModel):
+class VerificationOptions(BaseModel, ParsedOptions):
     model_config = ConfigDict(frozen=True)
     root: Path
     config: Path

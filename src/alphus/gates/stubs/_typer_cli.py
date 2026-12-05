@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final, Literal, NoReturn, TypeVar
+from typing import Final, Literal, NoReturn, TypeVar, cast
 
 import typer
 
@@ -13,7 +13,15 @@ from typer._click.exceptions import UsageError
 OutputMode = Literal["human", "json"]
 CheckerName = Literal["mypy", "pyright", "ty"]
 CHECKER_NAMES: Final[tuple[CheckerName, ...]] = ("mypy", "pyright", "ty")
-_Options = TypeVar("_Options")
+
+
+class ParsedOptions:
+    """Base for typed stub-tool responses returned by Typer callbacks."""
+
+    __slots__ = ()
+
+
+_Options = TypeVar("_Options", bound=ParsedOptions)
 
 
 def output_flags(arguments: Sequence[str]) -> tuple[str, ...]:
@@ -72,14 +80,20 @@ def parse_options(
 ) -> _Options | None:
     """Return the typed callback result, or None after Typer prints help."""
     try:
-        result: object = app(
+        result: ParsedOptions | int = app(
             args=_checker_option_argv(argv), prog_name=name, standalone_mode=False
         )
     except UsageError as error:
         raise ValueError(error.format_message()) from error
-    if isinstance(result, result_type):
-        return result
-    if result == 0:
+    return _checked_options(result, name=name, result_type=result_type)
+
+
+def _checked_options(
+    result: ParsedOptions | int, *, name: str, result_type: type[_Options]
+) -> _Options | None:
+    if isinstance(result, ParsedOptions) and result_type in type(result).__mro__:
+        return cast("_Options", result)
+    if isinstance(result, int) and result == 0:
         return None
     raise RuntimeError(f"{name} did not return its expected options")
 
