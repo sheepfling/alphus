@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Final, Literal, NoReturn, TypeVar, cast
 
 import typer
 
 # Typer 0.27 vendors Click. Keep that exception boundary here, not in domain code.
 from typer._click.exceptions import UsageError
+from typer.main import get_command
 
 OutputMode = Literal["human", "json"]
 CheckerName = Literal["mypy", "pyright", "ty"]
@@ -73,6 +75,29 @@ def _checker_option_argv(arguments: Sequence[str]) -> list[str]:
             normalized.append(f"--checkers={arguments[offset]}")
             offset += 1
     return normalized
+
+
+def recover_json_report_argument(
+    app: typer.Typer, argv: Sequence[str], *, name: str
+) -> str | None:
+    """Recover an explicit JSON destination without invoking the verification callback."""
+    try:
+        normalized = _checker_option_argv(argv)
+    except ValueError:
+        normalized = list(argv)
+    before_separator = (
+        normalized[: normalized.index("--")] if "--" in normalized else normalized[:]
+    )
+    command = get_command(app)
+    with command.make_context(name, normalized, resilient_parsing=True) as context:
+        output: object = context.params.get("output")
+        destination: object = context.params.get("report")
+    if output != "json" or not isinstance(destination, str | Path):
+        return None
+    text = str(destination)
+    if text.startswith("-") and f"--report={text}" not in before_separator:
+        return None
+    return text or None
 
 
 def parse_options(
