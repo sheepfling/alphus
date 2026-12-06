@@ -103,12 +103,14 @@ def _row(node: ast.expr, matrix: str) -> str | None:
     return None
 
 
-def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site | None:
+def _match(
+    function: ast.FunctionDef, policy: ManualEliminationPolicy, *, matrix_name: str
+) -> _Site | None:
     if function.name not in policy.function_names:
         return None
     args = (*function.args.posonlyargs, *function.args.args)
     if (
-        policy.matrix_name not in {argument.arg for argument in args}
+        matrix_name not in {argument.arg for argument in args}
         or len(args) != 2
         or function.args.defaults
         or function.args.kwonlyargs
@@ -129,8 +131,8 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
         return None
     if len(outer.iter.args) != 1 or (size := _id(outer.iter.args[0])) is None:
         return None
-    if size == policy.matrix_name or {argument.arg for argument in args} != {
-        policy.matrix_name,
+    if size == matrix_name or {argument.arg for argument in args} != {
+        matrix_name,
         size,
     }:
         return None
@@ -170,7 +172,7 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
         or _id(score.func) != "abs"
         or len(score.args) != 1
         or score.keywords
-        or _cell(score.args[0], policy.matrix_name) != (candidate, pivot)
+        or _cell(score.args[0], matrix_name) != (candidate, pivot)
     ):
         return None
 
@@ -181,10 +183,10 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
         return None
     if len(target.elts) != 2 or len(value.elts) != 2:
         return None
-    if tuple(_row(part, policy.matrix_name) for part in target.elts) != (
+    if tuple(_row(part, matrix_name) for part in target.elts) != (
         pivot,
         pivot_row,
-    ) or tuple(_row(part, policy.matrix_name) for part in value.elts) != (
+    ) or tuple(_row(part, matrix_name) for part in value.elts) != (
         pivot_row,
         pivot,
     ):
@@ -193,7 +195,7 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
     if not isinstance(diagonal_assign, ast.Assign) or len(diagonal_assign.targets) != 1:
         return None
     diagonal = _id(diagonal_assign.targets[0])
-    if diagonal is None or _cell(diagonal_assign.value, policy.matrix_name) != (
+    if diagonal is None or _cell(diagonal_assign.value, matrix_name) != (
         pivot,
         pivot,
     ):
@@ -201,7 +203,7 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
 
     if not isinstance(normalize, ast.Assign) or len(normalize.targets) != 1:
         return None
-    normalized_row = _row(normalize.targets[0], policy.matrix_name)
+    normalized_row = _row(normalize.targets[0], matrix_name)
     comp = normalize.value
     if (
         normalized_row != pivot
@@ -218,7 +220,7 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
     generator = comp.generators[0]
     if generator.ifs or generator.is_async or _id(generator.target) != value_name:
         return None
-    if _row(generator.iter, policy.matrix_name) != pivot:
+    if _row(generator.iter, matrix_name) != pivot:
         return None
 
     if not isinstance(eliminate, ast.For) or (row := _id(eliminate.target)) is None:
@@ -249,11 +251,11 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
     if not isinstance(factor_assign, ast.Assign) or len(factor_assign.targets) != 1:
         return None
     factor = _id(factor_assign.targets[0])
-    if factor is None or _cell(factor_assign.value, policy.matrix_name) != (row, pivot):
+    if factor is None or _cell(factor_assign.value, matrix_name) != (row, pivot):
         return None
     if not isinstance(update, ast.Assign) or len(update.targets) != 1:
         return None
-    if _row(update.targets[0], policy.matrix_name) != row or not isinstance(
+    if _row(update.targets[0], matrix_name) != row or not isinstance(
         update.value, ast.ListComp
     ):
         return None
@@ -293,8 +295,8 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
     ):
         return None
     if (
-        _row(pair.iter.args[0], policy.matrix_name),
-        _row(pair.iter.args[1], policy.matrix_name),
+        _row(pair.iter.args[0], matrix_name),
+        _row(pair.iter.args[1], matrix_name),
     ) != (row, pivot):
         return None
 
@@ -310,7 +312,7 @@ def _match(function: ast.FunctionDef, policy: ManualEliminationPolicy) -> _Site 
         factor,
         current,
         pivot_value,
-        policy.matrix_name,
+        matrix_name,
     )
     if len(set(roles)) != len(roles) or set(roles) & _ELIMINATION_BUILTINS:
         return None
@@ -338,7 +340,7 @@ def manual_elimination_sites(
     direct = configured_function_observations(
         source,
         policy.function_names,
-        lambda function: _match(function, policy),
+        lambda function: _match(function, policy, matrix_name=policy.matrix_name),
         lambda site: (site.function, site.pivot_line),
     )
     augmented = (
@@ -527,19 +529,14 @@ def _match_augmented_inverse(
     ):
         return None
 
-    class _RenameRows(ast.NodeTransformer):
-        def visit_Name(self, node: ast.Name) -> ast.Name:
-            if node.id == rows:
-                node.id = policy.matrix_name
-            return node
-
-    loop = _RenameRows().visit(copy.deepcopy(outer))
-    del loop.body[3]
+    # Match the augmented binding directly, without merging distinct AST names.
+    loop = copy.copy(outer)
+    loop.body = [*outer.body[:3], *outer.body[4:]]
     normalized = ast.FunctionDef(
         name=function.name,
         args=ast.arguments(
             posonlyargs=[],
-            args=[ast.arg(arg=policy.matrix_name), ast.arg(arg=size)],
+            args=[ast.arg(arg=rows), ast.arg(arg=size)],
             kwonlyargs=[],
             kw_defaults=[],
             defaults=[],
@@ -547,7 +544,7 @@ def _match_augmented_inverse(
         body=[loop],
         decorator_list=[],
     )
-    return _match(normalized, policy)
+    return _match(normalized, policy, matrix_name=rows)
 
 
 def _module_shadows_builtins(tree: ast.Module, builtins: frozenset[str]) -> bool:

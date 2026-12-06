@@ -143,6 +143,22 @@ def test_augmented_inverse_rejects_shadowed_initializer_or_slice_bindings(
     assert manual_elimination_sites(source, _policy(function_names=("_inverse",))) == []
 
 
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        ("abs(rows[row][column])", "abs(matrix[row][column])"),
+        ("for value in rows[column]", "for value in matrix[column]"),
+        ("zip(rows[i], rows[column]", "zip(matrix[i], rows[column]"),
+    ],
+)
+def test_augmented_inverse_distinguishes_input_and_augmented_rows(
+    original: str, replacement: str
+) -> None:
+    assert original in _AUGMENTED
+    source = _AUGMENTED.replace(original, replacement)
+    assert manual_elimination_sites(source, _policy(function_names=("_inverse",))) == []
+
+
 def test_augmented_inverse_matches_independent_result_row_binding() -> None:
     source = _AUGMENTED.replace(
         "return [row[size:] for row", "return [result_row[size:] for result_row"
