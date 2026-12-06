@@ -8,6 +8,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Literal, TypedDict
 
+import pytest
+
 from alphus.config import QualityGateConfig
 from alphus.contracts.findings import Finding
 from alphus.execution.dispatch import run_builtin_rule
@@ -502,6 +504,7 @@ def test_partial_artifact_keeps_overall_summary_incomplete(tmp_path: Path) -> No
     assert not any("[coverage:complete]" in item.message for item in findings)
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_symlink_target_changes_remain_unverified(tmp_path: Path) -> None:
     _commit_checkout(
         tmp_path,
@@ -648,6 +651,7 @@ def test_duplicate_evidence_object_keys_are_invalid(tmp_path: Path) -> None:
         assert not any("[coverage:checked]" in item.message for item in findings)
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_symlink_loop_is_unverified_not_fatal(tmp_path: Path) -> None:
     revision = _commit_checkout(
         tmp_path,
