@@ -92,9 +92,12 @@ def recover_json_report_argument(
     with command.make_context(name, normalized, resilient_parsing=True) as context:
         output: object = context.params.get("output")
         destination: object = context.params.get("report")
-    if output != "json" or not isinstance(destination, str | Path):
-        return None
-    text = str(destination)
+    # The resilient Typer context supplies untyped values until this boundary.
+    match output, destination:
+        case "json", (str() | Path()) as report:
+            text = str(report)
+        case _:
+            return None
     if text.startswith("-") and f"--report={text}" not in before_separator:
         return None
     return text or None
