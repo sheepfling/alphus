@@ -916,6 +916,7 @@ def test_selector_generation_falls_back_to_legacy_literal(tmp_path: Path) -> Non
     assert '    "legacy-beta",' in result
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_feature_policy_root_symlink_is_rejected(tmp_path: Path) -> None:
     gates = tmp_path / "src/alphus/gates"
     gates.mkdir(parents=True)
@@ -949,6 +950,7 @@ def test_feature_policy_root_symlink_is_rejected(tmp_path: Path) -> None:
         shutil.rmtree(outside)
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_feature_policy_orchestration_symlink_is_rejected(tmp_path: Path) -> None:
     gates = tmp_path / "src/alphus/gates"
     policy = tmp_path / "src/alphus/policy"
@@ -1099,6 +1101,7 @@ def test_discovery_rejects_non_slug_morphology_values(tmp_path: Path) -> None:
         render_manifest(tmp_path)
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_discovery_rejects_symlinked_python_modules(tmp_path: Path) -> None:
     _module(tmp_path, "local")
     outside = tmp_path / "outside.py"
@@ -1109,6 +1112,7 @@ def test_discovery_rejects_symlinked_python_modules(tmp_path: Path) -> None:
         render_manifest(tmp_path)
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_discovery_rejects_symlinked_gates_root(tmp_path: Path) -> None:
     repository = tmp_path / "repository"
     repository.mkdir()

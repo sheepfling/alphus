@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from alphus.support.platform_utils import is_windows
 
 
 def _stop_process(process: subprocess.Popen[str]) -> None:
-    if is_windows():
+    if sys.platform == "win32":
         try:
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
@@ -27,6 +28,16 @@ def _stop_process(process: subprocess.Popen[str]) -> None:
         os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+
+
+def _stop_and_drain(process: subprocess.Popen[str]) -> tuple[str, str] | None:
+    """Stop the child tree and drain captured streams without hanging."""
+    _stop_process(process)
+    try:
+        return process.communicate(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        return None
 
 
 def run_captured_process(
@@ -50,12 +61,16 @@ def run_captured_process(
     ) as process:
         try:
             stdout, stderr = process.communicate(input=input_text, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            captured = _stop_and_drain(process)
+            if captured is not None:
+                # Windows' reader threads may not publish until the pipes close.
+                stdout, stderr = captured
+                error.stdout = stdout.encode("utf-8")
+                error.stderr = stderr.encode("utf-8")
+            raise
         except BaseException:
-            _stop_process(process)
-            try:
-                process.communicate(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
+            _stop_and_drain(process)
             raise
         return subprocess.CompletedProcess(
             list(argv), process.returncode, stdout, stderr
