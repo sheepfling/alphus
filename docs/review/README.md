@@ -1373,3 +1373,8 @@ The opt-in [`environment-boundary` guide](../ENVIRONMENT-BOUNDARY.md) connects e
 supported Python setting sources and literal child launches. Its separate
 [synthetic regression recipe](../ENVIRONMENT-BOUNDARY-RECIPE.md) exercises real subprocess inheritance without
 recording complete environments or credentials. Dynamic behavior remains unassessed.
+
+## Argparse destination precedence
+
+See the [argparse precedence advisory](../ARGPARSE-PRECEDENCE.md) for its
+opt-in grammar, regression recipe, and unassessed dynamic-construction boundary.
