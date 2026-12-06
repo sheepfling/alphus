@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -116,6 +117,11 @@ def test_normalization_allows_reusing_element_name_in_separate_comprehensions() 
     [
         [("float(i == j) for j", "float(i == i) for i")],
         [
+            ("for i, row in enumerate", "for size, row in enumerate"),
+            ("float(i == j)", "float(size == j)"),
+        ],
+        [("return [row[size:] for row", "return [size[size:] for size")],
+        [
             ("for i, row in enumerate", "for i, i in enumerate"),
             ("list(row)", "list(i)"),
             ("return [row[size:] for row", "return [i[size:] for i"),
@@ -128,13 +134,24 @@ def test_normalization_allows_reusing_element_name_in_separate_comprehensions() 
     ],
 )
 def test_augmented_inverse_rejects_shadowed_initializer_or_slice_bindings(
-    replacements: list[tuple[str, str]],
+    replacements: Iterable[tuple[str, str]],
 ) -> None:
     source = _AUGMENTED
     for original, replacement in replacements:
         assert original in source
         source = source.replace(original, replacement)
     assert manual_elimination_sites(source, _policy(function_names=("_inverse",))) == []
+
+
+def test_augmented_inverse_matches_independent_result_row_binding() -> None:
+    source = _AUGMENTED.replace(
+        "return [row[size:] for row", "return [result_row[size:] for result_row"
+    )
+    assert source != _AUGMENTED
+    assert (
+        len(manual_elimination_sites(source, _policy(function_names=("_inverse",))))
+        == 1
+    )
 
 
 @pytest.mark.parametrize(

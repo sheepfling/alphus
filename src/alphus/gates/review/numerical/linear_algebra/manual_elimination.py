@@ -449,6 +449,7 @@ def _match_augmented_inverse(
         or row_name is None
         # These bindings are read together inside the comprehensions.
         or row_index == row_name
+        or row_index == size
         or row_name == size
         or not _is_zero_based_enumerate(row_source, policy.matrix_name)
         or not isinstance(comp.elt.left.args[0], ast.Name)
@@ -483,19 +484,23 @@ def _match_augmented_inverse(
     ):
         return None
     output = returned.value
+    if len(output.generators) != 1:
+        return None
+    output_gen = output.generators[0]
+    output_row = _id(output_gen.target)
     if (
-        len(output.generators) != 1
+        output_row is None
+        or output_row == size
         or not isinstance(output.elt, ast.Subscript)
-        or _id(output.elt.value) != row_name
+        or _id(output.elt.value) != output_row
         or not isinstance(output.elt.slice, ast.Slice)
         or output.elt.slice.lower is None
         or _id(output.elt.slice.lower) != size
         or output.elt.slice.upper is not None
         or output.elt.slice.step is not None
-        or _id(output.generators[0].target) != row_name
-        or _id(output.generators[0].iter) != rows
-        or output.generators[0].ifs
-        or output.generators[0].is_async
+        or _id(output_gen.iter) != rows
+        or output_gen.ifs
+        or output_gen.is_async
         or not isinstance(outer, ast.For)
         or len(outer.body) != 6
     ):
