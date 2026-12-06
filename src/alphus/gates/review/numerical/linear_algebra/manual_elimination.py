@@ -447,12 +447,16 @@ def _match_augmented_inverse(
         or row_comp.is_async
         or row_index is None
         or row_name is None
+        # These bindings are read together inside the comprehensions.
+        or row_index == row_name
+        or row_name == size
         or not _is_zero_based_enumerate(row_source, policy.matrix_name)
         or not isinstance(comp.elt.left.args[0], ast.Name)
         or comp.elt.left.args[0].id != row_name
         or identity_gen.ifs
         or identity_gen.is_async
         or col_index is None
+        or col_index == row_index
         or {policy.matrix_name, size, rows, row_index, row_name, col_index}
         & (_ELIMINATION_BUILTINS | _AUGMENTED_INITIALIZER_BUILTINS)
         or not isinstance(identity_gen.iter, ast.Call)

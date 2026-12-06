@@ -112,6 +112,32 @@ def test_normalization_allows_reusing_element_name_in_separate_comprehensions() 
 
 
 @pytest.mark.parametrize(
+    "replacements",
+    [
+        [("float(i == j) for j", "float(i == i) for i")],
+        [
+            ("for i, row in enumerate", "for i, i in enumerate"),
+            ("list(row)", "list(i)"),
+            ("return [row[size:] for row", "return [i[size:] for i"),
+        ],
+        [
+            ("list(row)", "list(size)"),
+            ("for i, row in enumerate", "for i, size in enumerate"),
+            ("return [row[size:] for row", "return [size[size:] for size"),
+        ],
+    ],
+)
+def test_augmented_inverse_rejects_shadowed_initializer_or_slice_bindings(
+    replacements: list[tuple[str, str]],
+) -> None:
+    source = _AUGMENTED
+    for original, replacement in replacements:
+        assert original in source
+        source = source.replace(original, replacement)
+    assert manual_elimination_sites(source, _policy(function_names=("_inverse",))) == []
+
+
+@pytest.mark.parametrize(
     "start_argument",
     [", start=1", ", 1", ", start=offset", ", **options", ", start=False"],
 )
