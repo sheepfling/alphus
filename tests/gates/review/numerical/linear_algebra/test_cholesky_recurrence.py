@@ -29,6 +29,43 @@ def factorize(matrix, n):
 """
 
 
+_BRANCH_LOCAL = """\
+import math
+
+def factorize(matrix, n):
+    lower = [[0.0 for _ in range(n)] for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1):
+            if i == j:
+                diagonal = sum(lower[i][k] * lower[j][k] for k in range(j))
+                lower[i][j] = math.sqrt(matrix[i][i] - diagonal)
+            else:
+                partial = sum(lower[i][k] * lower[j][k] for k in range(j))
+                lower[i][j] = (matrix[i][j] - partial) / lower[j][j]
+    return lower
+"""
+
+_SYNTHETIC_COVARIANCE = """\
+import math
+
+def _covariance(matrix, label):
+    matrix_values = [_vector(row, 6, label) for row in matrix]
+    lower = [[0.0] * 6 for _ in range(6)]
+    for i in range(6):
+        for j in range(i + 1):
+            value = matrix_values[i][j] - sum(
+                lower[i][k] * lower[j][k] for k in range(j)
+            )
+            if i == j:
+                if value <= 0:
+                    raise ValueError(f"{label} must be positive definite")
+                lower[i][j] = math.sqrt(value)
+            else:
+                lower[i][j] = value / lower[j][j]
+    return matrix_values
+"""
+
+
 def _policy(**updates: object) -> CholeskyRecurrencePolicy:
     return CholeskyRecurrencePolicy.model_validate(
         {
@@ -45,6 +82,33 @@ def test_recognizes_coordinated_lower_factorization_recurrence() -> None:
     lines = cholesky_recurrence_lines(_RECURRENCE, _policy())
     assert len(lines) == 1
     assert lines[0] == (5, 6, 7, 11)
+
+
+def test_recognizes_covariance_recurrence_with_shared_intermediate() -> None:
+    lines = cholesky_recurrence_lines(_SYNTHETIC_COVARIANCE, _policy())
+
+    assert len(lines) == 1
+
+
+def test_recognizes_independent_branch_local_cholesky_reductions() -> None:
+    same_name = _BRANCH_LOCAL.replace("diagonal", "partial")
+    for source in (_BRANCH_LOCAL, same_name):
+        assert cholesky_recurrence_lines(source, _policy()) == [(5, 6, 8, 12)]
+
+
+def test_reduction_cannot_be_borrowed_from_sibling_or_later_statement() -> None:
+    borrowed = _BRANCH_LOCAL.replace(
+        "partial = sum(lower[i][k] * lower[j][k] for k in range(j))",
+        "partial = diagonal",
+    )
+    too_late = _BRANCH_LOCAL.replace(
+        "                diagonal = sum(lower[i][k] * lower[j][k] for k in range(j))\n"
+        "                lower[i][j] = math.sqrt(matrix[i][i] - diagonal)",
+        "                lower[i][j] = math.sqrt(matrix[i][i] - diagonal)\n"
+        "                diagonal = sum(lower[i][k] * lower[j][k] for k in range(j))",
+    )
+    assert cholesky_recurrence_lines(borrowed, _policy()) == []
+    assert cholesky_recurrence_lines(too_late, _policy()) == []
 
 
 def test_requires_product_sum_sqrt_and_previous_diagonal_divisor() -> None:

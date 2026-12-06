@@ -145,20 +145,21 @@ def test_current_registration_contract_matches_pinned_mainline_baseline(
     baseline = _generate_inventory(
         root, baseline_root, tmp_path / "baseline-inventory.json"
     )
-    added_selectors = {"environment-boundary"}
-    assert current.selector_count == baseline.selector_count + len(added_selectors)
+    assert current.selector_count == baseline.selector_count + 2
     assert current.shared_selection_surfaces == baseline.shared_selection_surfaces
     assert current.shared_reporting_surfaces == baseline.shared_reporting_surfaces
-    current_checks = tuple(
-        check for check in current.checks if check.selector not in added_selectors
-    )
-    assert {check.selector for check in current.checks} - {
-        check.selector for check in baseline.checks
-    } == added_selectors
-    assert len(current_checks) == len(baseline.checks)
-    for current_check, baseline_check in zip(
-        current_checks, baseline.checks, strict=True
-    ):
+    by_selector = {check.selector: check for check in current.checks}
+    environment = by_selector.pop("environment-boundary")
+    assert environment.policy_field == "environment_boundary"
+    assert environment.output_shape == "findings"
+    assert environment.requires_files is False
+    added = by_selector.pop("euler-rotation-matrix")
+    assert added.policy_field == "euler_rotation_matrix"
+    assert added.output_shape == "findings"
+    assert added.requires_files
+    assert set(by_selector) == {check.selector for check in baseline.checks}
+    for baseline_check in baseline.checks:
+        current_check = by_selector[baseline_check.selector]
         assert current_check.selector == baseline_check.selector
         assert current_check.policy_field == baseline_check.policy_field
         assert current_check.policy_fields == baseline_check.policy_fields
