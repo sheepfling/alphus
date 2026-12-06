@@ -83,7 +83,7 @@ def write_bytes(root: Path, name: str, content: bytes) -> Path:
         (b"one\ntwo", 2),
         (b"\n# comment\nx\n", 3),
         (b"one\rtwo\r", 2),
-        (b"a" * 65535 + b"\r\nb", 2),
+        pytest.param(b"a" * 65535 + b"\r\nb", 2, id="crlf-across-read-boundary"),
     ],
 )
 def test_file_size_counts_physical_lines_without_decoding(
