@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from alphus.support.platform_utils import is_windows
 
 
 def _stop_process(process: subprocess.Popen[str]) -> None:
-    if is_windows():
+    if sys.platform == "win32":
         try:
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
@@ -50,12 +51,18 @@ def run_captured_process(
     ) as process:
         try:
             stdout, stderr = process.communicate(input=input_text, timeout=timeout)
-        except BaseException:
+        except BaseException as error:
             _stop_process(process)
             try:
-                process.communicate(timeout=5)
+                stdout, stderr = process.communicate(timeout=5)
             except subprocess.TimeoutExpired:
                 process.kill()
+            else:
+                if isinstance(error, subprocess.TimeoutExpired):
+                    # Windows' reader threads can publish only after the pipes
+                    # close, so the first timeout may carry no captured output.
+                    error.stdout = stdout.encode("utf-8")
+                    error.stderr = stderr.encode("utf-8")
             raise
         return subprocess.CompletedProcess(
             list(argv), process.returncode, stdout, stderr

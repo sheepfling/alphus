@@ -381,11 +381,11 @@ def test_command_timeout_is_operational_failure_with_partial_output(
     policy = _policy(
         tmp_path,
         intent=_intent(exit_codes=(127,)),
-        timeout_seconds=0.1,
+        timeout_seconds=2.0,
         command=(
             "{python}",
             "-c",
-            "import sys,time; print('before timeout', flush=True); time.sleep(2)",
+            "import time; print('before timeout', flush=True); time.sleep(30)",
         ),
     )
     result = _run(tmp_path, policy)
@@ -393,7 +393,7 @@ def test_command_timeout_is_operational_failure_with_partial_output(
     assert result.exit_code == 1
     assert result.report["intent_bindings"][0]["failure_kind"] == "operational_error"
     assert result.report["steps"][0]["stdout"] == "before timeout\n"
-    assert "timed out after 0.1 seconds" in result.report["steps"][0]["stderr"]
+    assert "timed out after 2.0 seconds" in result.report["steps"][0]["stderr"]
 
 
 def test_empty_inventory_is_reported_separately_from_success(tmp_path: Path) -> None:

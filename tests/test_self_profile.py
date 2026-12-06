@@ -3,6 +3,7 @@
 import ast
 import os
 import re
+import shutil
 import subprocess
 import tomllib
 from importlib.metadata import EntryPoint
@@ -198,8 +199,10 @@ def test_source_family_self_review_propagates_pipeline_errors_without_blocking_a
 
     failing_command = review_step["run"].replace("alphus --root .", "false --root .", 1)
     environment = {**os.environ, "RUNNER_TEMP": str(tmp_path)}
+    bash = shutil.which("bash")
+    assert bash is not None, "This workflow test requires Bash"
     result = subprocess.run(
-        ["bash", "-e", "-c", failing_command],
+        [bash, "-e", "-c", failing_command],
         check=False,
         capture_output=True,
         cwd=tmp_path,
