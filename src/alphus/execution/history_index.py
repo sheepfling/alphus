@@ -6,6 +6,7 @@ import hashlib
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from pathlib import Path
+from stat import S_ISDIR
 from statistics import mean, median
 from typing import Any, Literal
 
@@ -365,9 +366,41 @@ def _rows(
     return gates, findings, units
 
 
+def _require_archive_root(archive: Path) -> None:
+    """Require the history root rather than a file or an inner directory."""
+    layout = "the --history-dir root containing profiles/YYYY/MM/*.json"
+    try:
+        try:
+            root_mode = archive.stat().st_mode
+        except FileNotFoundError as error:
+            raise ValueError(
+                f"archive path does not exist: {archive}; expected {layout}"
+            ) from error
+        if not S_ISDIR(root_mode):
+            raise ValueError(
+                f"archive is not a directory: {archive}; expected {layout}"
+            )
+        try:
+            profiles_mode = (archive / "profiles").stat().st_mode
+        except FileNotFoundError as error:
+            raise ValueError(
+                f"archive has no profiles directory: {archive}; expected {layout}"
+            ) from error
+        if not S_ISDIR(profiles_mode):
+            raise ValueError(
+                f"archive profiles path is not a directory: {archive}; expected {layout}"
+            )
+    except OSError as error:
+        raise ValueError(f"cannot access archive: {archive}: {error}") from error
+
+
 def ingest_archives(engine: Engine, archives: Iterable[Path]) -> IngestSummary:
-    """Index verified records incrementally; repeat imports have no effect."""
+    """Validate history roots, then index complete records incrementally."""
     roots = tuple(archives)
+    if not roots:
+        raise ValueError("at least one history archive is required")
+    for archive in roots:
+        _require_archive_root(archive)
     seen = added = existing = 0
     for archive in roots:
         for entry in iter_profile_records(archive):

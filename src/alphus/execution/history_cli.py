@@ -76,12 +76,18 @@ def _execute(
 @app.command("ingest")
 def ingest_command(
     database: Annotated[Path, typer.Option("--database")],
-    archive: Annotated[list[Path], typer.Option("--archive")],
+    archive: Annotated[
+        list[Path],
+        typer.Option(
+            "--archive",
+            help="History root containing profiles/YYYY/MM/*.json (repeatable).",
+        ),
+    ],
     json_output: JsonOption = False,
     output: OutputOption = "auto",
     verbose: VerboseOption = False,
 ) -> None:
-    """Index one or more immutable JSON archives."""
+    """Index verified JSON records from one or more history roots."""
     if not archive:
         raise typer.BadParameter("at least one --archive is required")
     _execute(
