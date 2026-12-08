@@ -37,6 +37,7 @@ def test_count_only_contract_rejects_foreign_file(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_symlink_identity_is_accepted(tmp_path: Path) -> None:
     fixture = tmp_path / "negative.py"
     fixture.write_text("bad()  # expect-error\n")

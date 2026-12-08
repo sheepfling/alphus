@@ -34,6 +34,51 @@ def test_json_argument_failures_have_one_structured_report(
     assert error_text in " ".join(report["errors"])
 
 
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [([], "--root"), (["--root", ".", "--checkers", "bad"], "invalid choice")],
+)
+@pytest.mark.parametrize("attached", [False, True])
+def test_json_parse_failure_replaces_explicit_report(
+    arguments: Sequence[str],
+    error: str,
+    attached: bool,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    report = tmp_path / "result with spaces.json"
+    report.write_text('{"passed": true}', encoding="utf-8")
+    report_args = [f"--report={report}"] if attached else ["--report", str(report)]
+    assert verify.main([*arguments, *report_args, "--output", "json"]) == 2
+    captured = capsys.readouterr()
+    assert report.read_text(encoding="utf-8") == captured.out
+    payload = json.loads(captured.out)
+    assert not payload["passed"]
+    assert error in payload["errors"][0]
+
+
+def test_json_parse_failure_honors_attached_dash_report_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    report = tmp_path / "-result.json"
+    report.write_text('{"passed": true}', encoding="utf-8")
+    assert verify.main(["--output=json", "--report=-result.json"]) == 2
+    assert report.read_text(encoding="utf-8") == capsys.readouterr().out
+
+
+@pytest.mark.parametrize("prefix", [("--",), ("--config",)])
+def test_json_parse_failure_does_not_write_report_like_operands(
+    prefix: tuple[str, ...],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    report = tmp_path / "untouched.json"
+    assert verify.main(["--output=json", *prefix, "--report", str(report)]) == 2
+    assert not json.loads(capsys.readouterr().out)["passed"]
+    assert not report.exists()
+
+
 def test_json_preflight_failure_replaces_stale_passed_report(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

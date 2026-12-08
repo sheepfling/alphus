@@ -28,6 +28,7 @@ from alphus.gates.stubs._typer_cli import (
     human_usage_error,
     output_flags,
     parse_options,
+    recover_json_report_argument,
 )
 from alphus.gates.stubs.checker_reports import FixtureReport
 from alphus.gates.stubs.declarations import DeclarationReport
@@ -543,9 +544,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if json_output:
         report = reports[-1]
         payload = report.model_dump_json(indent=2) + "\n"
-        if options is not None and options.report is not None:
+        destination = options.report if options is not None else None
+        if options is None:
+            recovered = recover_json_report_argument(_app, arguments, name=_PROGRAM)
+            destination = Path(recovered) if recovered is not None else None
+        if destination is not None:
             try:
-                options.report.write_text(payload, encoding="utf-8")
+                destination.write_text(payload, encoding="utf-8")
             except OSError as error:
                 code = 2
                 report = report.model_copy(

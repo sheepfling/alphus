@@ -380,7 +380,9 @@ jq '.stages[] | select(.evidence != null) | .evidence' result.json
 
 `--report PATH` remains available for a file artifact. In JSON mode it receives
 the same envelope as stdout, including a structured preflight failure, replacing
-an older report. Human mode retains its existing preflight behavior of removing
+an older report when the invocation contains a valid report destination. If the
+destination is missing or malformed, the failure is printed on stdout without
+writing a file. Human mode retains its existing preflight behavior of removing
 the old report and failing before stages. Consumers should inspect `passed`,
 `errors` and lane status rather than infer success from a report's existence.
 Report files may include local paths and native tool messages; review them before

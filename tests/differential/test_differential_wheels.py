@@ -75,6 +75,7 @@ def test_exact_scenario_distributions_shadow_shared_site_packages(
     ]
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_pinned_npm_tools_install_into_a_scenario_local_bin_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -146,6 +147,7 @@ def test_manifest_rejects_unpinned_npm_dependencies(tmp_path: Path) -> None:
         load_manifest(manifest)
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_isolated_native_path_exposes_git_only(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1002,6 +1004,7 @@ def test_catalog_contract_differences_name_only_changed_selectors() -> None:
     ]
 
 
+@pytest.mark.usefixtures("native_symlink_privilege")
 def test_materialized_scenario_files_are_safe_and_stay_inside_fixture(
     tmp_path: Path,
 ) -> None:
