@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
+
+from pydantic import BaseModel, ConfigDict
+
+from alphus.support.git import git_output
+from alphus.support.platform_utils import is_windows
 
 FILE_COUNT = 1400
 WINDOWS_ARGV_LIMIT = 32767
@@ -44,9 +49,57 @@ steps = ["Cyclomatic"]
 """
 
 
+class InventoryBackend(BaseModel):
+    """Backend coverage fields consumed by this qualification."""
+
+    model_config = ConfigDict(strict=True)
+
+    status: str
+    actual_version: str
+    selected_file_count: int
+    analyzed_file_count: int
+
+
+class InventoryFunction(BaseModel):
+    """Function identity, repository-relative POSIX path, and native score."""
+
+    model_config = ConfigDict(strict=True)
+
+    path: str
+    function_identity: str
+    value: int
+
+
+class InventoryReport(BaseModel):
+    """The consumed fields of the single-backend cyclomatic report."""
+
+    model_config = ConfigDict(strict=True)
+
+    outcome: str
+    backends: tuple[InventoryBackend]
+    functions: tuple[InventoryFunction, ...]
+
+
+class InventoryStep(BaseModel):
+    """One profile step containing the cyclomatic report."""
+
+    model_config = ConfigDict(strict=True)
+
+    report: InventoryReport
+
+
+class InventoryRun(BaseModel):
+    """The installed CLI's single-step profile envelope."""
+
+    model_config = ConfigDict(strict=True)
+
+    steps: tuple[InventoryStep]
+
+
 def populate(root: Path) -> dict[str, str]:
     """Create shallow, spaced Unicode paths with one known function each."""
-    subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+    root.mkdir()
+    git_output(root, "init", "--quiet", timeout=30)
     expected: dict[str, str] = {}
     for index in range(FILE_COUNT):
         path = (
@@ -63,7 +116,7 @@ def populate(root: Path) -> dict[str, str]:
     return expected
 
 
-def verify_legacy_launch_rejected(root: Path, files: list[str]) -> int:
+def verify_legacy_launch_rejected(root: Path, files: Sequence[str]) -> int:
     """Use the old argv shape as an OS-limit control; no old install needed."""
     legacy = [
         sys.executable,
@@ -120,23 +173,26 @@ def verify(root: Path) -> None:
         raise RuntimeError(
             f"Alphus exited {run.returncode}: {(run.stderr or run.stdout)[:500]}"
         )
-    report = json.loads(run.stdout)["steps"][0]["report"]
-    backend = report["backends"][0]
+    report = InventoryRun.model_validate_json(run.stdout).steps[0].report
+    backend = report.backends[0]
     if (
-        report["outcome"] != "clean"
-        or backend["status"] != "clean"
-        or backend["actual_version"] != "1.24.2"
-        or backend["selected_file_count"] != FILE_COUNT
-        or backend["analyzed_file_count"] != FILE_COUNT
+        report.outcome != "clean"
+        or backend.status != "clean"
+        or backend.actual_version != "1.24.2"
+        or backend.selected_file_count != FILE_COUNT
+        or backend.analyzed_file_count != FILE_COUNT
     ):
         raise AssertionError("report did not establish complete clean Lizard coverage")
-    rows = report["functions"]
-    counts = Counter(row["path"].replace("\\", "/") for row in rows)
+    rows = report.functions
+    counts = Counter(row.path for row in rows)
     if counts != Counter({path: 1 for path in expected}):
         raise AssertionError("missing or duplicate function paths")
     for row in rows:
-        path = row["path"].replace("\\", "/")
-        if expected[path] not in row["function_identity"] or row["value"] != 2:
+        path = row.path
+        if (
+            not row.function_identity.startswith(f"{path}::{expected[path]}(")
+            or row.value != 2
+        ):
             raise AssertionError(f"wrong function identity or score at {path}")
     print(
         json.dumps(
@@ -146,9 +202,9 @@ def verify(root: Path) -> None:
                 "legacy_argv_utf16_units_with_nul": argv_units,
                 "legacy_winerror": 206,
                 "manifest_utf8_bytes": manifest_bytes,
-                "lizard": backend["actual_version"],
+                "lizard": backend.actual_version,
                 "selected": FILE_COUNT,
-                "analyzed": backend["analyzed_file_count"],
+                "analyzed": backend.analyzed_file_count,
                 "functions": len(rows),
                 "status": "clean",
                 "elapsed_seconds": round(perf_counter() - start, 3),
@@ -159,7 +215,7 @@ def verify(root: Path) -> None:
 
 
 def main() -> None:
-    if os.name != "nt":
+    if not is_windows():
         raise SystemExit("Run this qualification on native Windows, not WSL.")
     with TemporaryDirectory(prefix="alphus-lizard-") as directory:
         verify(Path(directory) / "synthetic inventory")
