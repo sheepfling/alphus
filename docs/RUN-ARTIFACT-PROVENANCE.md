@@ -96,3 +96,36 @@ recipe to collect interpreter and module-origin evidence.
 
 See the synthetic [consumer example](../examples/consumer/run-artifacts/README.md)
 for a complete policy and invocation.
+
+## Validation before or after freezing
+
+A separate review case is a retained validation result from the source path
+followed by a later copy into a frozen path. Comparing the current source
+hash to the frozen hash only checks the copy. It does not establish that the
+retained result describes it. This also applies when both files are schema
+valid and the source pathname has not changed.
+
+Review the chain explicitly:
+
+1. Locate the bytes that the retained validation result actually describes;
+   associate their digest with that result, not a later lookup of the source.
+2. Locate the exact bytes given to the runner. Prefer to freeze or capture
+   once, then validate and use those bytes. If validating before freezing,
+   compare the frozen bytes to the digest bound to the retained result.
+3. Check that a retained record cannot be silently detached from the bytes
+   by nested mutation or substitution with a caller-provided record. Do not
+   infer trusted provenance from a schema-valid record or digest alone.
+4. Verify that missing or changed frozen input fails closed; preserve path
+   confinement and domain checks. If the consumer needs a trust boundary at
+   serialized child-process ingress, revalidation of the bytes there is
+   appropriate and is separate from repeated validation in one process.
+
+The opt-in provenance advisory can flag the separately declared
+parse-versus-hash reread pattern described above. It does not recognize this
+separate validation/copy/use chain or certify snapshot identity; review it
+manually. The executable synthetic fixture is
+`tests/gates/review/test_run_artifacts_freeze_fixture.py`. It deliberately
+mutates its temporary source between validation and freezing, checks a
+freeze-first control, and tests failure and serialized-ingress cases. It
+does not demonstrate a race in a consumer, provide a race-proof filesystem
+sandbox, or establish an independent numerical oracle.
