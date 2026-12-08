@@ -395,7 +395,7 @@ def _require_archive_root(archive: Path) -> None:
 
 
 def ingest_archives(engine: Engine, archives: Iterable[Path]) -> IngestSummary:
-    """Index nonempty history roots incrementally; repeat imports have no effect."""
+    """Validate history roots, then index complete records incrementally."""
     roots = tuple(archives)
     if not roots:
         raise ValueError("at least one history archive is required")
@@ -403,7 +403,6 @@ def ingest_archives(engine: Engine, archives: Iterable[Path]) -> IngestSummary:
         _require_archive_root(archive)
     seen = added = existing = 0
     for archive in roots:
-        before = seen
         for entry in iter_profile_records(archive):
             seen += 1
             record: (
@@ -470,8 +469,6 @@ def ingest_archives(engine: Engine, archives: Iterable[Path]) -> IngestSummary:
                 if units:
                     connection.execute(_units.insert(), units)
                 added += 1
-        if seen == before:
-            raise ValueError(f"archive contains no complete profile records: {archive}")
     return IngestSummary(
         archives=len(roots),
         records_seen=seen,

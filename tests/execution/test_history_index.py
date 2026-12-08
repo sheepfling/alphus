@@ -479,15 +479,12 @@ def test_ingest_rejects_bad_inputs_even_with_a_valid_archive(
     )
     unrelated = tmp_path / "unrelated"
     unrelated.mkdir()
-    empty = tmp_path / "empty history"
-    (empty / "profiles").mkdir(parents=True)
     for invalid, diagnostic in (
         (saved, "archive is not a directory"),
         (archive / "profiles", "archive has no profiles directory"),
         (saved.parent, "archive has no profiles directory"),
         (tmp_path / "missing", "archive path does not exist"),
         (unrelated, "archive has no profiles directory"),
-        (empty, "archive contains no complete profile records"),
     ):
         assert (
             main(
@@ -534,3 +531,40 @@ def test_duplicate_only_import_preserves_json_contract(
             "records_added": added,
             "records_existing": existing,
         }
+
+
+@pytest.mark.parametrize("hidden_record", [False, True])
+def test_valid_history_root_with_no_visible_records_returns_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], hidden_record: bool
+) -> None:
+    archive = tmp_path / "history"
+    (archive / "profiles").mkdir(parents=True)
+    if hidden_record:
+        saved = _write(
+            archive,
+            consumer="a",
+            gates=(("gate", "portable", "p", "passed", True, 1.0),),
+        )
+        saved.rename(saved.with_name(f".{saved.name}"))
+
+    assert (
+        main(
+            [
+                "ingest",
+                "--database",
+                str(tmp_path / "quality.sqlite"),
+                "--archive",
+                str(archive),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    capture = capsys.readouterr()
+    assert not capture.err
+    assert json.loads(capture.out) == {
+        "archives": 1,
+        "records_seen": 0,
+        "records_added": 0,
+        "records_existing": 0,
+    }

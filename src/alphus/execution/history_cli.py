@@ -87,7 +87,7 @@ def ingest_command(
     output: OutputOption = "auto",
     verbose: VerboseOption = False,
 ) -> None:
-    """Index verified JSON records from one or more nonempty history roots."""
+    """Index verified JSON records from one or more history roots."""
     if not archive:
         raise typer.BadParameter("at least one --archive is required")
     _execute(

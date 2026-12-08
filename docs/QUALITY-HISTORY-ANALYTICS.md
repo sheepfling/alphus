@@ -48,10 +48,10 @@ alphus-history gates --database /path/to/quality.sqlite --status failed
 Each `--archive` must point to the original `--history-dir` root (or a copy
 of it), with complete records under `profiles/YYYY/MM/*.json`. Do not pass a
 standalone record, the `profiles` subdirectory, or a month directory. Missing
-paths, directories without a `profiles` directory, and archives with no
-complete records are errors, even alongside valid inputs. The diagnostic
-identifies the offending input and the CLI emits no success summary.
-A duplicate-only import succeeds and reports its records as existing.
+paths and directories without a `profiles` directory are errors, even
+alongside valid inputs. The diagnostic identifies the offending input and
+the CLI emits no success summary. A valid archive with no complete, visible
+records reports zero. A duplicate-only import reports its records as existing.
 
 Repeating `ingest` is safe: record IDs and
 canonical record digests detect duplicates and conflicting evidence. Each
