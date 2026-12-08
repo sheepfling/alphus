@@ -468,3 +468,69 @@ def test_unknown_index_version_requires_rebuild(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="rebuild"):
         open_index(path)
     assert main(["rollup", "--database", str(tmp_path / "missing.sqlite")]) == 2
+
+
+def test_ingest_rejects_bad_inputs_even_with_a_valid_archive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    archive = tmp_path / "valid history"
+    saved = _write(
+        archive, consumer="a", gates=(("gate", "portable", "p", "passed", True, 1.0),)
+    )
+    unrelated = tmp_path / "unrelated"
+    unrelated.mkdir()
+    empty = tmp_path / "empty history"
+    (empty / "profiles").mkdir(parents=True)
+    for invalid, diagnostic in (
+        (saved, "archive is not a directory"),
+        (archive / "profiles", "archive has no profiles directory"),
+        (saved.parent, "archive has no profiles directory"),
+        (tmp_path / "missing", "archive path does not exist"),
+        (unrelated, "archive has no profiles directory"),
+        (empty, "archive contains no complete profile records"),
+    ):
+        assert (
+            main(
+                [
+                    "ingest",
+                    "--database",
+                    str(tmp_path / "quality.sqlite"),
+                    "--archive",
+                    str(archive),
+                    "--archive",
+                    str(invalid),
+                    "--json",
+                ]
+            )
+            == 2
+        )
+        captured = capsys.readouterr()
+        assert not captured.out
+        assert diagnostic in captured.err
+
+
+def test_duplicate_only_import_preserves_json_contract(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    archive = tmp_path / "history"
+    _write(
+        archive, consumer="a", gates=(("gate", "portable", "p", "passed", True, 1.0),)
+    )
+    args = [
+        "ingest",
+        "--database",
+        str(tmp_path / "quality.sqlite"),
+        "--archive",
+        str(archive),
+        "--json",
+    ]
+    for added, existing in [(1, 0), (0, 1)]:
+        assert main(args) == 0
+        capture = capsys.readouterr()
+        assert not capture.err
+        assert json.loads(capture.out) == {
+            "archives": 1,
+            "records_seen": 1,
+            "records_added": added,
+            "records_existing": existing,
+        }

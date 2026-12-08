@@ -45,11 +45,20 @@ alphus-history runs --database /path/to/quality.sqlite --limit 100
 alphus-history gates --database /path/to/quality.sqlite --status failed
 ```
 
-Both commands print versioned JSON. Repeating `ingest` is safe: record IDs and
+Each `--archive` must point to the original `--history-dir` root (or a copy
+of it), with complete records under `profiles/YYYY/MM/*.json`. Do not pass a
+standalone record, the `profiles` subdirectory, or a month directory. Missing
+paths, directories without a `profiles` directory, and archives with no
+complete records are errors, even alongside valid inputs. The diagnostic
+identifies the offending input and the CLI emits no success summary.
+A duplicate-only import succeeds and reports its records as existing.
+
+Repeating `ingest` is safe: record IDs and
 canonical record digests detect duplicates and conflicting evidence. Each
 record and its normalized gate, finding, and work-unit rows are inserted in
-one transaction. Malformed records fail the import and can be repaired in the
-source archive before retrying. To rebuild from scratch, remove the derived
+one transaction. A failed import can leave previously committed records
+in the index. Repair a malformed record in the source archive before
+retrying. To rebuild from scratch, remove the derived
 database and ingest the retained archives again. Index schema changes require
 a rebuild. Python integrations can call `open_index`, `ingest_archives`, and
 `portfolio_rollup`, `list_index_runs`, and `list_gate_observations` from
