@@ -109,6 +109,30 @@ through 256 MiB). The worker receives this value through `--manifest-max-bytes`;
 an oversized or malformed request is an operational failure. The manifest
 contains paths only, not source text.
 
+### Native Windows large inventory verification
+
+From the repository root, use an isolated native Windows Python environment
+with the installed Alphus wheel and `lizard==1.24.2`:
+
+```powershell
+python scripts/verify_lizard_windows_inventory.py
+```
+
+The verifier creates disposable C++ files, tests the former long-argv launch
+shape as an operating-system control, then runs the installed Alphus CLI
+through the current stdin manifest path. It checks file coverage and each
+expected function identity and score, not just exit status.
+
+On December 8, 2026, the wheel from `a839103c` (the same source tree as merged
+baseline `2d23f97`) passed on native Windows 11 x64 build 26300 as a standard
+user with CPython 3.12.13 and Lizard 1.24.2. The former launch shape measured
+63,199 UTF-16 code units including its terminator and produced WinError 206.
+The current transport accepted a 64,411-byte UTF-8 manifest and returned all
+1,400 expected function records exactly once, including paths with spaces
+and Unicode. This is a synthetic qualification for [#44](https://github.com/sheepfling/alphus/issues/44),
+not a reproduction with downstream sources or evidence that the rest of that
+issue has shipped.
+
 ## Fixture and upgrade policy
 
 Golden fixtures in [`tests/fixtures/cyclomatic`](../tests/fixtures/cyclomatic/)
