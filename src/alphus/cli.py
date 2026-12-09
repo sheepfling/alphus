@@ -534,6 +534,12 @@ def _render(rule: QualityRule, findings: Sequence[Finding]) -> None:
         _human_print(f"Path handling: {len(findings)} violation(s)")
         _render_severity_totals(findings)
         return
+    if rule == "config-paths":
+        for finding in findings:
+            _render_finding(finding)
+        _human_print(f"Configuration paths: {len(findings)} finding(s)")
+        _render_severity_totals(findings)
+        return
     if rule == "module-roles":
         for finding in findings:
             _render_finding(finding)

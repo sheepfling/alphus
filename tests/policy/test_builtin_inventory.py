@@ -145,7 +145,7 @@ def test_current_registration_contract_matches_pinned_mainline_baseline(
     baseline = _generate_inventory(
         root, baseline_root, tmp_path / "baseline-inventory.json"
     )
-    assert current.selector_count == baseline.selector_count + 3
+    assert current.selector_count == baseline.selector_count + 4
     assert current.shared_selection_surfaces == baseline.shared_selection_surfaces
     assert current.shared_reporting_surfaces == baseline.shared_reporting_surfaces
     by_selector = {check.selector: check for check in current.checks}
@@ -160,6 +160,10 @@ def test_current_registration_contract_matches_pinned_mainline_baseline(
     argparse_check = by_selector.pop("argparse-precedence")
     assert argparse_check.policy_field == "argparse_precedence"
     assert argparse_check.output_shape == "findings"
+    config_paths = by_selector.pop("config-paths")
+    assert config_paths.policy_field == "config_paths"
+    assert config_paths.output_shape == "findings"
+    assert config_paths.requires_files
     assert set(by_selector) == {check.selector for check in baseline.checks}
     for baseline_check in baseline.checks:
         current_check = by_selector[baseline_check.selector]
