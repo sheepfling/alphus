@@ -7,10 +7,13 @@ import re
 import shlex
 import tomllib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from datetime import date, datetime, time
 from enum import StrEnum
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Final, cast
+from types import NoneType
+from typing import Final, TypeAlias, cast
 from urllib.parse import unquote, urlsplit
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -30,7 +33,7 @@ from alphus.policy.morphology import (
     RuleMorphology,
 )
 from alphus.policy.repository import ConfigPathsPolicy
-from alphus.support.data_access import contained_file, nested_value
+from alphus.support.data_access import contained_file
 from alphus.support.source_text import read_utf8_text
 
 ALPHUS_COMPLAINT_CONTRACTS: Final = (
@@ -160,32 +163,64 @@ def _key(prefix: str, key: str) -> str:
     return f"{prefix}.{suffix}"
 
 
-def _table(value: object) -> Mapping[str, object]:
-    if isinstance(value, dict):
-        # TOML keys are strings, including in inline tables.
-        return cast(Mapping[str, object], value)
-    return {}
+# tomllib owns syntax validation. Keep its complete scalar domain,
+# including timestamps, while exposing tables and arrays as read-only.
+_TomlValue: TypeAlias = (
+    str
+    | bool
+    | int
+    | float
+    | date
+    | datetime
+    | time
+    | Mapping[str, "_TomlValue"]
+    | Sequence["_TomlValue"]
+    | NoneType
+)
+_TomlTable: TypeAlias = Mapping[str, _TomlValue]
 
 
-def _array(value: object) -> Sequence[object]:
-    if isinstance(value, list):
-        return cast(Sequence[object], value)
-    return ()
+def _table(value: _TomlValue) -> _TomlTable:
+    match value:
+        case Mapping():
+            return cast(_TomlTable, value)
+        case _:
+            return {}
 
 
-def _scalar(key: str, value: object, role: _Role) -> Iterator[_PathValue]:
-    if isinstance(value, str) and value:
-        yield _PathValue(key, value, role)
+def _array(value: _TomlValue) -> Sequence[_TomlValue]:
+    match value:
+        case list() | tuple():
+            return cast(Sequence[_TomlValue], value)
+        case _:
+            return ()
 
 
-def _list_values(key: str, value: object, role: _Role) -> Iterator[_PathValue]:
+def _nested(document: _TomlTable, key: str) -> _TomlValue:
+    # Only fixed, internal key paths use dotted traversal. Dynamic keys
+    # are read directly and escaped separately for display.
+    current: _TomlValue = document
+    for part in key.split("."):
+        current = _table(current).get(part)
+    return current
+
+
+def _scalar(key: str, value: _TomlValue, role: _Role) -> Iterator[_PathValue]:
+    match value:
+        case str() as text if text:
+            yield _PathValue(key, text, role)
+        case _:
+            return
+
+
+def _list_values(key: str, value: _TomlValue, role: _Role) -> Iterator[_PathValue]:
     for index, item in enumerate(_array(value)):
         yield from _scalar(f"{key}[{index}]", item, role)
 
 
-def _pyright_paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
+def _pyright_paths(document: _TomlTable) -> Iterator[_PathValue]:
     prefix = "tool.pyright"
-    settings = _table(nested_value(document, prefix))
+    settings = _table(_nested(document, prefix))
     yield from _list_values(
         f"{prefix}.extraPaths", settings.get("extraPaths"), _Role.IMPORT
     )
@@ -201,35 +236,38 @@ def _pyright_paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
         )
 
 
-def _pytest_paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
+def _pytest_paths(document: _TomlTable) -> Iterator[_PathValue]:
     for key in ("tool.pytest.ini_options.pythonpath", "tool.pytest.pythonpath"):
-        value = nested_value(document, key)
-        if isinstance(value, str):
-            try:
-                # pytest uses shlex.split for the INI-style scalar list.
-                value = shlex.split(value)
-            except ValueError:
-                continue  # pytest owns validation of malformed option syntax.
+        value = _nested(document, key)
+        match value:
+            case str() as text:
+                try:
+                    # pytest uses shlex.split for the INI-style scalar list.
+                    value = shlex.split(text)
+                except ValueError:
+                    continue  # pytest owns validation of malformed option syntax.
+            case _:
+                pass
         yield from _list_values(key, value, _Role.IMPORT)
 
 
-def _discovery_paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
+def _discovery_paths(document: _TomlTable) -> Iterator[_PathValue]:
     key = "tool.setuptools.package-dir"
-    for package, value in _table(nested_value(document, key)).items():
+    for package, value in _table(_nested(document, key)).items():
         yield from _scalar(_key(key, package), value, _Role.PACKAGE)
     key = "tool.setuptools.packages.find.where"
-    yield from _list_values(key, nested_value(document, key), _Role.PACKAGE)
+    yield from _list_values(key, _nested(document, key), _Role.PACKAGE)
     key = "tool.hatch.build.targets.wheel.packages"
-    yield from _list_values(key, nested_value(document, key), _Role.PACKAGE)
+    yield from _list_values(key, _nested(document, key), _Role.PACKAGE)
 
 
 def _requirement_groups(
-    document: Mapping[str, object],
-) -> Iterator[tuple[str, Sequence[object]]]:
+    document: _TomlTable,
+) -> Iterator[tuple[str, Sequence[_TomlValue]]]:
     for key in ("project.dependencies", "tool.uv.dev-dependencies"):
-        yield key, _array(nested_value(document, key))
+        yield key, _array(_nested(document, key))
     for key in ("project.optional-dependencies", "dependency-groups"):
-        for group, items in _table(nested_value(document, key)).items():
+        for group, items in _table(_nested(document, key)).items():
             yield _key(key, group), _array(items)
 
 
@@ -242,57 +280,67 @@ def _local_reference(value: str) -> str | None:
         return None
     if uri.scheme in ("file", "git+file"):
         path = unquote(uri.path)
-        return f"//{uri.netloc}{path}" if uri.netloc else path or None
+        # Relative file URIs are not standard, and packaging versions
+        # disagree on accepting them. Relative tool path fields are checked
+        # independently; the packaging tool still owns malformed syntax.
+        if not PurePosixPath(uri.path).is_absolute():
+            return None
+        return f"//{uri.netloc}{path}" if uri.netloc else path
     return value if not uri.scheme else None
 
 
 def _requirements(
-    document: Mapping[str, object],
+    document: _TomlTable,
 ) -> Iterator[tuple[str, str, Requirement]]:
     for group_key, values in _requirement_groups(document):
         for index, value in enumerate(values):
-            if not isinstance(value, str):
-                continue  # A PEP 735 include-group entry is a table, not a requirement.
-            try:
-                requirement = Requirement(value)
-            except InvalidRequirement:
-                continue  # The packaging tool owns malformed requirement reporting.
-            yield f"{group_key}[{index}]", value, requirement
+            match value:
+                case str() as text:
+                    try:
+                        requirement = Requirement(text)
+                    except InvalidRequirement:
+                        continue  # The packaging tool owns malformed requirement reporting.
+                    yield f"{group_key}[{index}]", text, requirement
+                case _:
+                    continue  # Includes are tables, not requirements.
 
 
 def _tool_dependency_paths(
-    table: Mapping[str, object],
+    table: _TomlTable,
     prefix: str,
     *,
-    declared_names: set[str] | None = None,
+    declared_names: AbstractSet[str] | None = None,
     path_keys: tuple[str, ...] = ("path",),
 ) -> Iterator[_PathValue]:
     for package, value in table.items():
         package_key = _key(prefix, package)
-        entries = (
-            (
-                (f"{package_key}[{index}]", item)
-                for index, item in enumerate(cast(list[object], value))
-            )
-            if isinstance(value, list)
-            else ((package_key, value),)
-        )
+        match value:
+            case list() | tuple():
+                entries = (
+                    (f"{package_key}[{index}]", item)
+                    for index, item in enumerate(_array(value))
+                )
+            case _:
+                entries = ((package_key, value),)
         for key, item in entries:
             for path_key in path_keys:
                 path = _table(item).get(path_key)
-                if isinstance(path, str) and path:
-                    yield _PathValue(
-                        f"{key}.{path_key}",
-                        path,
-                        _Role.DEPENDENCY,
-                        undeclared_source=(
-                            declared_names is not None
-                            and canonicalize_name(package) not in declared_names
-                        ),
-                    )
+                match path:
+                    case str() as text if text:
+                        yield _PathValue(
+                            f"{key}.{path_key}",
+                            text,
+                            _Role.DEPENDENCY,
+                            undeclared_source=(
+                                declared_names is not None
+                                and canonicalize_name(package) not in declared_names
+                            ),
+                        )
+                    case _:
+                        continue
 
 
-def _dependency_paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
+def _dependency_paths(document: _TomlTable) -> Iterator[_PathValue]:
     declared_names: set[str] = set()
     for key, value, requirement in _requirements(document):
         declared_names.add(canonicalize_name(requirement.name))
@@ -300,30 +348,35 @@ def _dependency_paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
             yield _PathValue(key, value, _Role.DEPENDENCY, local_path=path)
 
     uv = "tool.uv.sources"
-    workspace = nested_value(document, "tool.uv.workspace")
+    workspace = _nested(document, "tool.uv.workspace")
     workspace_options = _table(workspace)
+    match workspace:
+        case Mapping():
+            source_names = None
+        case _:
+            source_names = declared_names
     # Root sources can be consumed by members outside the selected inventory.
     # A missing dependency in the root manifest is not proof of non-use.
     yield from _tool_dependency_paths(
-        _table(nested_value(document, uv)),
+        _table(_nested(document, uv)),
         uv,
-        declared_names=None if isinstance(workspace, dict) else declared_names,
+        declared_names=source_names,
         path_keys=("path", "workspace"),
     )
     for key in ("tool.poetry.dependencies", "tool.poetry.dev-dependencies"):
-        yield from _tool_dependency_paths(_table(nested_value(document, key)), key)
+        yield from _tool_dependency_paths(_table(_nested(document, key)), key)
     yield from _list_values(
         "tool.uv.workspace.members", workspace_options.get("members"), _Role.WORKSPACE
     )
     prefix = "tool.poetry.group"
-    for group, settings in _table(nested_value(document, prefix)).items():
+    for group, settings in _table(_nested(document, prefix)).items():
         yield from _tool_dependency_paths(
             _table(_table(settings).get("dependencies")),
             f"{_key(prefix, group)}.dependencies",
         )
 
 
-def _paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
+def _paths(document: _TomlTable) -> Iterator[_PathValue]:
     yield from _pyright_paths(document)
     yield from _pytest_paths(document)
     yield from _discovery_paths(document)
@@ -332,13 +385,13 @@ def _paths(document: Mapping[str, object]) -> Iterator[_PathValue]:
 
 def _host_bound(path: str) -> bool:
     windows = PureWindowsPath(path)
-    return bool(windows.anchor or path == "~" or path.startswith(("~/", "~\\")))
+    return bool(windows.anchor or windows.parts[:1] == ("~",))
 
 
 def _normalize(base: PurePosixPath, value: str) -> PurePosixPath | None:
     """Resolve lexical separators and parent steps without touching the destination."""
     parts = list(base.parts)
-    for part in PurePosixPath(value.replace("\\", "/")).parts:
+    for part in PureWindowsPath(value).parts:
         if part == "..":
             if not parts:
                 return None
@@ -432,7 +485,7 @@ def check_config_paths(
             path = contained_file(root, name)
             if path is None:
                 raise ValueError("manifest is missing or outside the inventory root")
-            document = tomllib.loads(read_utf8_text(path))
+            document = cast(_TomlTable, tomllib.loads(read_utf8_text(path)))
         except (OSError, ValueError) as error:
             findings.append(
                 Finding(

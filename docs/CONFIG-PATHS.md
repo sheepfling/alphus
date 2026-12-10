@@ -25,18 +25,21 @@ another package within its parent.
 
 | Configuration | Inspected paths |
 | --- | --- |
-| Pyright | `extraPaths`, `executionEnvironments[].{root,extraPaths}`, `extends`, `stubPath`, `typeshedPath`, `venvPath` |
+| Pyright paths | `extraPaths`, `extends`, `stubPath`, `typeshedPath`, and `venvPath` |
+| Pyright environments | `executionEnvironments[].root` and `executionEnvironments[].extraPaths` |
 | pytest | `pythonpath` in either `[tool.pytest.ini_options]` or `[tool.pytest]` |
 | Setuptools | Values in `package-dir`, and `packages.find.where` |
 | Hatch | `build.targets.wheel.packages` under `tool.hatch` |
-| Dependencies | Local PEP 508 direct references in project, optional, and dependency groups, including uv's legacy dev list; explicit path sources in uv and Poetry, including Poetry groups |
+| Dependencies | Local direct references in project, optional, and dependency groups, including uv's legacy dev list |
+| Tool sources | Explicit path sources in uv and Poetry, including Poetry groups |
 | uv workspaces | Workspace member paths and path-valued `workspace` sources; Boolean `workspace = true` is not a path |
 
 Both Pyright execution-environment fields are relative to the pyproject
 directory, not to the execution environment's `root`. The check uses the
 normal project/config directory as the base for each tool. It doesn't
 simulate command-line config overrides, tool config inheritance, or glob
-matches.
+matches. Relative `file:` URIs are malformed and not interpreted as paths;
+use explicit relative path settings where the package tool supports them.
 
 ## Interpret and fix warnings
 

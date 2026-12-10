@@ -134,8 +134,9 @@ def test_declared_monorepo_dependencies_and_explicit_local_urls(tmp_path: Path) 
         [project]
         dependencies = ["shared-pkg", "core @ ../core",
                         "remote @ https://example.org/dep.whl",
-                        "outside @ file:..%2F..%2F..%2Foutside",
-                        "local @ file:///C:/build/dep.whl"]
+                        "invalid-uri @ file:..%2F..%2F..%2Foutside",
+                        "local @ file:///C:/build/dep.whl",
+                        "posix @ file:///opt/shared%20files/dep.whl"]
         [project.optional-dependencies]
         dev = ["Windows/Not-Requirement", "normalized-name"]
         [dependency-groups]
@@ -155,8 +156,8 @@ def test_declared_monorepo_dependencies_and_explicit_local_urls(tmp_path: Path) 
     assert [
         (item.message.split(" = ", 1)[0], item.tag.complaint) for item in findings
     ] == [
-        ("project.dependencies[3]", "config-path-workspace-escape"),
         ("project.dependencies[4]", "host-bound-path"),
+        ("project.dependencies[5]", "host-bound-path"),
         ("tool.uv.sources.stale.path", "undeclared-local-source"),
         (
             "tool.poetry.group.docs.dependencies.doclib.path",
