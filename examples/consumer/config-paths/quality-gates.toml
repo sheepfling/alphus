@@ -1,0 +1,21 @@
+schema_version = 1
+
+[files]
+include = ["**/pyproject.toml"]
+
+[checks.config_paths]
+# Optional: narrow to an explicit workspace relative to --root.
+workspace_root = "."
+
+[orchestration]
+default_profile = "config-path-review"
+
+[[orchestration.steps]]
+kind = "rule"
+name = "Review project path portability"
+rule = "config-paths"
+rollout = "provisional"
+
+[[orchestration.profiles]]
+name = "config-path-review"
+steps = ["Review project path portability"]

@@ -522,3 +522,16 @@ class DependencyLockPolicy(StrictModel):
         return tuple(
             validate_single_path(path, "exact-pin lockfile path") for path in paths
         )
+
+
+class ConfigPathsPolicy(StrictModel):
+    """Opt-in review of checkout-dependent project configuration paths."""
+
+    workspace_root: str = "."
+
+    @field_validator("workspace_root")
+    @classmethod
+    def validate_workspace_root(cls, path: str) -> str:
+        if ":" in path:
+            raise ValueError("workspace root must be relative to the inventory root")
+        return validate_single_path(path, "workspace root")
