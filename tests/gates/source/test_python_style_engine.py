@@ -342,23 +342,102 @@ def test_new_dataclasses_require_slots() -> None:
     )
 
 
-def test_pydantic_field_metadata_uses_annotated_and_separate_defaults() -> None:
-    assert findings(
-        "from pydantic import Field\n"
-        "class Contract:\n"
-        " value: str = Field(alias='value')\n"
-        " optional: int | None = Field(default=None, alias='optional')"
-    ) == {"legacy_pydantic_fields"}
+def test_valid_pydantic_v2_field_forms_are_not_legacy() -> None:
     assert (
         findings(
             "from typing import Annotated\n"
-            "from pydantic import Field\n"
-            "class Contract:\n"
-            " value: Annotated[str, Field(alias='value')]\n"
-            " optional: Annotated[int | None, Field(alias='optional')] = None"
+            "from pydantic import BaseModel, Field as PField\n"
+            "class Contract(BaseModel):\n"
+            " required: str = PField(...)\n"
+            " implicit_required: str = PField()\n"
+            " aliased: str = PField(alias='external')\n"
+            " optional: int | None = PField(default=None)\n"
+            " positional: int = PField(1)\n"
+            " items: list[str] = PField(default_factory=list, min_length=1)\n"
+            " metadata: str = PField(description='contract', pattern='x')\n"
+            " marked: Annotated[str, PField(description='contract')]\n"
+            " deprecated_api: int = PField(0, deprecated=True)\n"
         )
         == set()
     )
+    assert (
+        findings(
+            "from pydantic import Field\n"
+            "from pydantic.dataclasses import dataclass\n"
+            "@dataclass(slots=True)\n"
+            "class Data:\n"
+            " hidden: int = Field(default=0, init=False)\n"
+        )
+        == set()
+    )
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "allow_mutation=False",
+        "const=True",
+        "include=True",
+        "max_items=3",
+        "min_items=1",
+        "regex='^x'",
+        "unique_items=True",
+    ],
+)
+def test_pydantic_field_flags_known_deprecated_and_removed_arguments(
+    argument: str,
+) -> None:
+    assert findings(
+        f"from pydantic import Field\nvalue: str = Field({argument})\n"
+    ) == {"legacy_pydantic_fields"}
+
+
+def test_pydantic_field_resolves_aliases_and_annotated_and_deduplicates() -> None:
+    source = (
+        "from pydantic.fields import Field as OldField\n"
+        "from typing_extensions import Annotated as Attr\n"
+        "import pydantic as p\n"
+        "a: list[Attr[str, OldField(regex='x')]] = p.Field(min_items=1)\n"
+        "b: str = p.Field(regex='x')\n"
+        "c: Attr[str, p.Field(regex='x')]\n"
+    )
+    visitor = StyleVisitor(POLICY)
+    visitor.visit(ast.parse(source))
+    assert visitor.findings["legacy_pydantic_fields"] == [4, 5, 6]
+
+
+def test_pydantic_field_ignores_unrelated_v1_and_shadowed_field_bindings() -> None:
+    assert (
+        findings(
+            "from other import Field\n"
+            "import other\n"
+            "from pydantic.v1 import Field as V1Field\n"
+            "from pydantic import Field as PField\n"
+            "a: str = Field(regex='x')\n"
+            "b: str = other.Field(regex='x')\n"
+            "c: str = V1Field(regex='x')\n"
+            "class Example:\n"
+            " PField = other.Field\n"
+            " a: str = PField(regex='x')\n"
+            "PField = other.Field\n"
+            "d: str = PField(regex='x')\n"
+        )
+        == set()
+    )
+
+
+def test_pydantic_collection_style_is_independent_of_field_argument_style() -> None:
+    source = (
+        "from pydantic import BaseModel, ConfigDict, Field\n"
+        "class Contract(BaseModel):\n"
+        " model_config = ConfigDict(frozen=True)\n"
+        " allowed_factory_but_mutable: list[int] = Field(default_factory=list)\n"
+        " two_findings: list[int] = Field(min_items=3)\n"
+    )
+    visitor = StyleVisitor(POLICY)
+    visitor.visit(ast.parse(source))
+    assert visitor.findings["legacy_pydantic_fields"] == [5]
+    assert visitor.findings["pydantic_collection_contracts"] == [4, 5]
 
 
 def test_frozen_pydantic_models_prefer_read_only_collection_interfaces() -> None:
