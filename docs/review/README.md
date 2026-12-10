@@ -498,6 +498,40 @@ aliases are not tracked as caller-reachable values. It does not prove that an
 unreported parameter is immutable or free of side effects, and it makes no
 automatic source changes.
 
+### Pydantic field declarations
+
+The Python style report retains the `legacy_pydantic_fields` key and its list
+of source line numbers. It now reports annotated declarations using known
+deprecated or removed Pydantic v2 `Field` keyword spellings: `allow_mutation`,
+`const`, `include`, `min_items`, `max_items`, `regex`, and `unique_items`.
+Counts from the old assignment-form heuristic are not comparable. Amend any
+consumer thresholds accordingly; neither the report shape nor the configured
+severity changes.
+
+- Keep assignment form for constructor-facing aliases, defaults, and factories.
+  A required field can use `Field(...)` or `Field()`, and a Pydantic dataclass may
+  use `Field(init=False)`. None of these is legacy.
+- Metadata-only constraints or descriptions may use either assignment form or
+  `Annotated`. For example, `positive: Annotated[int, Field(gt=0)]` separates
+  validation metadata from default values. Moving an alias or default into
+  `Annotated` can hide it from static constructor synthesis even though
+  Pydantic still reads it at runtime.
+- For obsolete arguments, use `min_length`/`max_length`, `pattern`, or
+  `Literal` where they preserve the intended contract. Check frozen-field,
+  serialization, and uniqueness behavior before migrating `allow_mutation`,
+  `include`, or `unique_items`; a set can change ordering and deduplication.
+  Use `json_schema_extra` for custom schema metadata.
+
+The check recognizes direct Pydantic v2 imports and module aliases, including
+`Field` in `Annotated` metadata. It does not guess at wrappers, introspect
+keyword unpacking, report arbitrary unknown keys, or apply v2 rules to
+`pydantic.v1.Field`. Collection-contract checks are independent. A field
+can appear in both categories, while valid assignment style cannot suppress
+a collection-contract finding.
+
+See [Pydantic fields](https://docs.pydantic.dev/latest/concepts/fields/) and the
+[Pydantic v2 migration guide](https://docs.pydantic.dev/latest/migration/).
+
 ### Manual schema validation review
 
 `manual_schema_validation_boundaries` independently opts exact admission

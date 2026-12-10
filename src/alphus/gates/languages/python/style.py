@@ -12,6 +12,11 @@ from pathlib import Path
 from alphus.config import PythonStylePolicy
 from alphus.contracts.python_style import StyleFindings
 from alphus.support.inventory import matches_path
+from alphus.support.source_scanning import (
+    ImportAliases,
+    canonical_expression_name,
+    import_aliases,
+)
 from alphus.support.source_text import read_python_source
 
 CONCRETE = frozenset({"list", "dict", "set", "List", "Dict"})
@@ -83,6 +88,46 @@ ABSTRACT_PYDANTIC_COLLECTIONS = frozenset(
         "MutableMapping",
     }
 )
+
+
+# Restrict this legacy metric to named v1 spellings removed or deprecated by v2.
+# An arbitrary extra key might be a supported parameter in a newer v2 release.
+_DEPRECATED_FIELD_ARGUMENTS = frozenset(
+    {
+        "allow_mutation",
+        "const",
+        "include",
+        "max_items",
+        "min_items",
+        "regex",
+        "unique_items",
+    }
+)
+_V2_FIELD_NAMES = frozenset({"pydantic.Field", "pydantic.fields.Field"})
+_ANNOTATED_NAMES = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
+
+
+def _has_legacy_field_argument(node: ast.AnnAssign, aliases: ImportAliases) -> bool:
+    def obsolete(expression: ast.expr | None) -> bool:
+        return (
+            isinstance(expression, ast.Call)
+            and canonical_expression_name(expression.func, aliases) in _V2_FIELD_NAMES
+            and any(
+                keyword.arg in _DEPRECATED_FIELD_ARGUMENTS
+                for keyword in expression.keywords
+            )
+        )
+
+    if obsolete(node.value):
+        return True
+    return any(
+        obsolete(metadata)
+        for annotation in ast.walk(node.annotation)
+        if isinstance(annotation, ast.Subscript)
+        and isinstance(annotation.slice, ast.Tuple)
+        and canonical_expression_name(annotation.value, aliases) in _ANNOTATED_NAMES
+        for metadata in annotation.slice.elts[1:]
+    )
 
 
 def type_name(node: ast.expr) -> str | None:
@@ -466,6 +511,7 @@ class StyleVisitor(ast.NodeVisitor):
         self.pydantic_modules = {"pydantic"}
         self.pydantic_models: set[str] = set()
         self.frozen_pydantic_models: set[str] = set()
+        self.field_imports: ImportAliases | None = None
         self.pydantic_model_stack: list[bool] = []
         self.frozen_model_stack: list[bool] = []
         self.mutable_pydantic_collection_names = set(MUTABLE_PYDANTIC_COLLECTIONS)
@@ -519,6 +565,16 @@ class StyleVisitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         """Check module constants and selected repeated symbolic values."""
+        # Resolve lexical bindings only if an obsolete keyword could be present.
+        self.field_imports = (
+            import_aliases(node)
+            if any(
+                isinstance(child, ast.keyword)
+                and child.arg in _DEPRECATED_FIELD_ARGUMENTS
+                for child in ast.walk(node)
+            )
+            else None
+        )
         if self.check_repeated_literals:
             type_literals = {
                 id(child)
@@ -768,9 +824,11 @@ class StyleVisitor(ast.NodeVisitor):
         ):
             self.findings["bare_containers"].append(node.lineno)
         self.check_opaque(node.annotation, node.lineno)
-        if isinstance(node.value, ast.Call) and type_name(node.value.func) == "Field":
+        if self.field_imports is not None and _has_legacy_field_argument(
+            node, self.field_imports
+        ):
             self.findings["legacy_pydantic_fields"].append(node.lineno)
-        elif (
+        if (
             self.function_depth == 0
             and self.pydantic_model_stack
             and self.pydantic_model_stack[-1]
